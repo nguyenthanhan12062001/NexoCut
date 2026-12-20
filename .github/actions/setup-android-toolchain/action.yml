@@ -2,9 +2,9 @@ name: "Setup Android Toolchain"
 description: "Configures JDK and Gradle caching without upgrading project AGP/Kotlin/Gradle/SDK versions."
 inputs:
   java-version:
-    description: "JDK version used to run Gradle (project compileOptions remains Java 11)"
+    description: "JDK version used to run Gradle and Robolectric SDK 36 (project compileOptions remains Java 11)"
     required: false
-    default: "17"
+    default: "21"
 runs:
   using: "composite"
   steps:

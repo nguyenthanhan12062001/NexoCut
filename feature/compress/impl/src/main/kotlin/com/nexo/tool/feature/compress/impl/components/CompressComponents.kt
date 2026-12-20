@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -152,6 +153,44 @@ internal fun CompressPresetChip(
                 color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+internal fun CompressFpsSelectorRow(
+    selectedFps: Int,
+    onSelectFps: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = stringResource(R.string.compress_fps_section),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onBackground
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            CompressPresetChip(
+                label = stringResource(R.string.compress_fps_original),
+                selected = selectedFps == 0,
+                onClick = { onSelectFps(0) },
+                modifier = Modifier.weight(1f).testTag("compress_fps_chip_0")
+            )
+            CompressPresetChip(
+                label = stringResource(R.string.compress_fps_30),
+                selected = selectedFps == 30,
+                onClick = { onSelectFps(30) },
+                modifier = Modifier.weight(1f).testTag("compress_fps_chip_30")
+            )
+            CompressPresetChip(
+                label = stringResource(R.string.compress_fps_60),
+                selected = selectedFps == 60,
+                onClick = { onSelectFps(60) },
+                modifier = Modifier.weight(1f).testTag("compress_fps_chip_60")
             )
         }
     }

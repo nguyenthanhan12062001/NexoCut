@@ -38,7 +38,8 @@ interface MediaPipelineRepository {
     suspend fun buildVideoBatchJobs(
         baseFileName: String,
         segments: List<VideoSegment>,
-        sourceUriString: String? = null
+        sourceUriString: String? = null,
+        frameAccurate: Boolean = false
     ): List<ExportJob>
     suspend fun buildAudioExportJob(plan: AudioTrimPlan): ExportJob
     suspend fun buildMergeJob(plan: MergePlan): ExportJob
@@ -91,7 +92,8 @@ class DefaultMediaPipelineRepository(
     override suspend fun buildVideoBatchJobs(
         baseFileName: String,
         segments: List<VideoSegment>,
-        sourceUriString: String?
+        sourceUriString: String?,
+        frameAccurate: Boolean
     ): List<ExportJob> = withContext(dispatchers.default) {
         segments.map { seg ->
             val pair = coreEngine.buildSegmentArtifactNames(baseFileName, seg.index, "mp4", "jpg")
@@ -105,14 +107,17 @@ class DefaultMediaPipelineRepository(
                 cover = seg.cover,
                 sourceUriString = sourceUriString,
                 exportStartMs = seg.exportStartMs,
-                exportEndMs = seg.exportEndMs
+                exportEndMs = seg.exportEndMs,
+                frameAccurate = frameAccurate
             )
         }
     }
 
     override suspend fun buildAudioExportJob(plan: AudioTrimPlan): ExportJob =
         withContext(dispatchers.default) {
-            val ext = plan.outputFormat.extension
+            val usesDsp = plan.fadeInMs > 0L || plan.fadeOutMs > 0L || plan.normalizeAudio
+            val isMp3 = plan.sourceFileName.lowercase().endsWith(".mp3")
+            val ext = if (!usesDsp && isMp3) "mp3" else "m4a"
             val stem = plan.sourceFileName.substringBeforeLast('.').ifBlank { "audio_edit" }
             val safeId3 = plan.id3
             ExportJob(

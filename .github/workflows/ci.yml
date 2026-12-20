@@ -38,3 +38,17 @@ jobs:
 
       - name: Run JVM unit and Robolectric tests
         run: ./gradlew :core:native-engine:test :app:testDebugUnitTest
+
+  cpp-tests:
+    needs: validate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure and run C++17 core tests
+        run: |
+          cmake -S app/src/main/cpp -B build-cpp -DNEXOTOOL_BUILD_TESTS=ON
+          cmake --build build-cpp --parallel
+          ctest --test-dir build-cpp --output-on-failure
+

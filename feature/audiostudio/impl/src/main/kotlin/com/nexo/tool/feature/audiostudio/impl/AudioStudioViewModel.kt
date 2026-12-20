@@ -121,6 +121,9 @@ class AudioStudioViewModel(
                     state.copy(fadeOutMs = fadeStepsMs[(idx + 1) % fadeStepsMs.size])
                 }
             }
+            AudioStudioUiEvent.ToggleNormalizeAudio -> {
+                _uiState.update { it.copy(normalizeAudio = !it.normalizeAudio) }
+            }
             is AudioStudioUiEvent.SelectFormat -> {
                 _uiState.update { it.copy(outputFormat = event.format) }
                 viewModelScope.launch {
@@ -164,7 +167,8 @@ class AudioStudioViewModel(
                                 artist = s.trackArtist,
                                 album = s.trackAlbum,
                                 cover = s.cover
-                            )
+                            ),
+                            normalizeAudio = s.normalizeAudio
                         )
                     )
                     onJobQueued(job)

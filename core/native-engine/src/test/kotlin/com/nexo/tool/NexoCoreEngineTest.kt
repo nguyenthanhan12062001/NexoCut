@@ -127,4 +127,24 @@ class NexoCoreEngineTest {
         assertTrue(ascii.contains("TPE1"))
         assertTrue(ascii.contains("APIC"))
     }
+
+    @Test
+    fun `applyFadeEnvelopePcm16 normalizes quiet audio and applies fade ramps`() {
+        // 1000 Hz stereo, 1 second (1000 frames = 2000 samples) at low amplitude 4000
+        val pcm = ShortArray(2000) { 4000 }
+        val processed = engine.applyFadeEnvelopePcm16(
+            pcmSamples = pcm,
+            sampleRateHz = 1000,
+            channels = 2,
+            fadeInMs = 200L,
+            fadeOutMs = 200L,
+            normalizePeak = true
+        )
+        assertEquals(0, processed[0].toInt())
+        assertEquals(0, processed[1].toInt())
+        // Center sample boosted toward ~ 0.95 * 32767 = 31128
+        assertTrue(processed[1000] in 30500..32767)
+        // Tail sample fades toward 0
+        assertTrue(processed[1998] in 0..1000)
+    }
 }

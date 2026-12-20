@@ -66,6 +66,7 @@ fun ExportQueueScreen(
     onEvent: (ExportQueueUiEvent) -> Unit,
     onOpenVideoSplitter: () -> Unit = {},
     onOpenAudioStudio: () -> Unit = {},
+    onShareOutput: ((outputPath: String, fileName: String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var previewJob by remember { mutableStateOf<ExportJob?>(null) }
@@ -184,7 +185,8 @@ fun ExportQueueScreen(
     previewJob?.let { job ->
         OutputPreviewDialog(
             job = job,
-            onDismiss = { previewJob = null }
+            onDismiss = { previewJob = null },
+            onShare = onShareOutput
         )
     }
 }

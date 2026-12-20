@@ -99,15 +99,17 @@ object RealVideoCompressor {
             val durationUs = if (inputFormat.containsKey(MediaFormat.KEY_DURATION)) {
                 inputFormat.getLong(MediaFormat.KEY_DURATION).coerceAtLeast(1_000L)
             } else plan.durationMs.coerceAtLeast(1L) * 1_000L
-            val frameRate = if (inputFormat.containsKey(MediaFormat.KEY_FRAME_RATE)) {
+            val sourceFps = if (inputFormat.containsKey(MediaFormat.KEY_FRAME_RATE)) {
                 runCatching { inputFormat.getInteger(MediaFormat.KEY_FRAME_RATE) }.getOrDefault(30)
             } else 30
+            val targetFps = if (plan.targetFps > 0) plan.targetFps.coerceIn(15, 60) else sourceFps.coerceIn(15, 60)
+            val minFrameStepUs = if (plan.targetFps > 0) (900_000L / targetFps) else 0L
 
             val (targetW, targetH) = computeTargetDimensions(srcW, srcH, plan.maxLongSidePx)
             val outVideoFormat = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, targetW, targetH).apply {
                 setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
                 setInteger(MediaFormat.KEY_BIT_RATE, plan.targetBitrateBps.coerceIn(300_000, 12_000_000))
-                setInteger(MediaFormat.KEY_FRAME_RATE, frameRate.coerceIn(15, 60))
+                setInteger(MediaFormat.KEY_FRAME_RATE, targetFps)
                 setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
             }
 
@@ -183,6 +185,8 @@ object RealVideoCompressor {
                 }
             }
 
+            var lastEncodedPtsUs = Long.MIN_VALUE
+
             while (!encoderDone) {
                 if (!inputDone) {
                     val inIdx = decoder.dequeueInputBuffer(TIMEOUT_US)
@@ -205,10 +209,13 @@ object RealVideoCompressor {
                     val decIdx = decoder.dequeueOutputBuffer(decInfo, TIMEOUT_US)
                     if (decIdx >= 0) {
                         val eos = (decInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
-                        val doRender = decInfo.size > 0
+                        val ptsUs = decInfo.presentationTimeUs
+                        val keepFrame = minFrameStepUs <= 0L || lastEncodedPtsUs == Long.MIN_VALUE || (ptsUs - lastEncodedPtsUs) >= minFrameStepUs
+                        val doRender = decInfo.size > 0 && keepFrame
                         decoder.releaseOutputBuffer(decIdx, doRender)
                         if (doRender && blitter.awaitNewImage()) {
-                            blitter.drawAndSwap(decInfo.presentationTimeUs)
+                            lastEncodedPtsUs = ptsUs
+                            blitter.drawAndSwap(ptsUs)
                         }
                         if (eos) {
                             decoderDone = true

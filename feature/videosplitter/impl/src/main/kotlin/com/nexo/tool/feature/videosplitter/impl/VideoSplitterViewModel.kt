@@ -104,6 +104,24 @@ class VideoSplitterViewModel(
                 }
                 recomputePlan()
             }
+            VideoSplitterUiEvent.CutAtPlayhead -> {
+                val cur = _uiState.value
+                val cutPos = cur.playheadMs
+                if (!cur.hasRealSource || cutPos !in 1_000L until (cur.totalDurationMs - 1_000L)) {
+                    viewModelScope.launch {
+                        _effects.send(VideoSplitterEffect.ShowMessage("Scrub away from start/end (≥ 1s) to cut here"))
+                    }
+                } else {
+                    _uiState.update { state ->
+                        val nextCuts = (state.customCutPointsMs + cutPos).distinct().sorted()
+                        state.copy(splitMode = SplitMode.CUSTOM, customCutPointsMs = nextCuts, errorMessage = null)
+                    }
+                    recomputePlan()
+                }
+            }
+            is VideoSplitterUiEvent.ToggleFrameAccurate -> {
+                _uiState.update { it.copy(frameAccurate = event.enabled) }
+            }
             is VideoSplitterUiEvent.RemoveCustomCut -> {
                 _uiState.update { state ->
                     state.copy(customCutPointsMs = state.customCutPointsMs.filterNot { it == event.positionMs })
@@ -150,7 +168,8 @@ class VideoSplitterViewModel(
                     val jobs = mediaRepository.buildVideoBatchJobs(
                         baseFileName = state.sourceFileName.substringBeforeLast('.').ifBlank { "video" },
                         segments = state.segments,
-                        sourceUriString = state.sourceUriString
+                        sourceUriString = state.sourceUriString,
+                        frameAccurate = state.frameAccurate
                     )
                     onJobsQueued(jobs)
                     _effects.send(VideoSplitterEffect.ExportQueued(jobs.size))

@@ -1,14 +1,29 @@
 package com.nexo.tool.app
 
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
 import android.content.res.Resources
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nexo.tool.core.model.ExportJobStatus
 import com.nexo.tool.core.ui.R
 import com.nexo.tool.feature.audiostudio.api.AudioStudioEffect
 import com.nexo.tool.feature.audiostudio.impl.AudioStudioViewModel
 import com.nexo.tool.feature.compress.api.CompressEffect
 import com.nexo.tool.feature.compress.impl.CompressViewModel
+import com.nexo.tool.feature.exportqueue.impl.ExportQueueViewModel
 import com.nexo.tool.feature.merge.api.MergeEffect
 import com.nexo.tool.feature.merge.impl.MergeViewModel
 import com.nexo.tool.feature.settings.api.AppLanguage
@@ -92,6 +107,55 @@ internal fun NexoAppEffectCollectors(
                 }
                 is SettingsEffect.ThemeUpdated -> Unit
             }
+        }
+    }
+}
+
+@Composable
+internal fun ExportQueueBackgroundObserver(
+    context: Context,
+    queueVm: ExportQueueViewModel
+) {
+    val queueState by queueVm.uiState.collectAsStateWithLifecycle()
+    var askedNotificationPermission by remember { mutableStateOf(false) }
+    val notificationLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ -> }
+
+    val runningJob = queueState.jobs.firstOrNull { it.status == ExportJobStatus.RUNNING }
+    val pendingCount = queueState.jobs.count {
+        it.status == ExportJobStatus.RUNNING || it.status == ExportJobStatus.QUEUED
+    }
+
+    LaunchedEffect(pendingCount, runningJob?.id, runningJob?.progressPercent) {
+        if (pendingCount > 0) {
+            if (!askedNotificationPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val granted = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+                askedNotificationPermission = true
+                if (!granted) {
+                    runCatching { notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+                }
+            }
+            val active = runningJob ?: queueState.jobs.firstOrNull { it.status == ExportJobStatus.QUEUED }
+            if (active != null) {
+                MediaExportForegroundService.updateProgress(
+                    context = context,
+                    fileName = active.fileName,
+                    progressPercent = active.progressPercent,
+                    activeCount = pendingCount
+                )
+            }
+        } else {
+            MediaExportForegroundService.stop(context)
+        }
+    }
+
+    DisposableEffect(context) {
+        onDispose {
+            MediaExportForegroundService.stop(context)
         }
     }
 }

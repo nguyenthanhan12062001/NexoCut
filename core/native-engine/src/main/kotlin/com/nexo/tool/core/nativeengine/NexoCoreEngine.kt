@@ -41,6 +41,15 @@ interface NexoCoreEngine {
         fadeOutMs: Long
     ): Float
 
+    fun applyFadeEnvelopePcm16(
+        pcmSamples: ShortArray,
+        sampleRateHz: Int,
+        channels: Int,
+        fadeInMs: Long,
+        fadeOutMs: Long,
+        normalizePeak: Boolean = false
+    ): ShortArray
+
     fun buildId3v23Tag(
         title: String,
         artist: String,

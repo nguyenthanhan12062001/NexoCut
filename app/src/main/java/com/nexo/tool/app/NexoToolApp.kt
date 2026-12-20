@@ -1,6 +1,5 @@
 package com.nexo.tool.app
 
-import android.app.Activity
 import android.content.res.Configuration
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -8,16 +7,12 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -25,14 +20,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.res.stringResource
-import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
 import com.nexo.tool.core.common.DefaultDispatcherProvider
 import com.nexo.tool.core.mediaandroid.DefaultMediaPipelineRepository
-import com.nexo.tool.core.model.ExportMediaType
 import com.nexo.tool.core.model.PresetCategory
 import com.nexo.tool.core.model.RecentProject
 import com.nexo.tool.core.nativeengine.JniNativeBridge
@@ -111,16 +102,7 @@ fun NexoToolApp() {
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
     }
-    val view = LocalView.current
-    if (!view.isInEditMode) {
-        SideEffect {
-            val window = (view.context as? Activity)?.window ?: return@SideEffect
-            val insetsController = WindowCompat.getInsetsController(window, view)
-            insetsController.isAppearanceLightStatusBars = !darkTheme
-            insetsController.isAppearanceLightNavigationBars = !darkTheme
-        }
-    }
-
+    SyncSystemBarsAppearance(darkTheme = darkTheme)
     NexoToolTheme(darkTheme = darkTheme) {
         CompositionLocalProvider(
             LocalConfiguration provides localizedConfig,
@@ -158,26 +140,7 @@ private fun NexoToolContent(
             coreEngine = coreEngine,
             mediaRepository = mediaRepo,
             onJobCompleted = { job ->
-                val isAudio = job.mediaType == ExportMediaType.AUDIO_TRACK ||
-                    (job.mediaType == ExportMediaType.MERGE_MEDIA &&
-                        (job.fileName.lowercase().endsWith(".mp3") || job.fileName.lowercase().endsWith(".m4a")))
-                val label = when (job.mediaType) {
-                    ExportMediaType.VIDEO_PART -> "Video"
-                    ExportMediaType.AUDIO_TRACK -> "Audio"
-                    ExportMediaType.MERGE_MEDIA -> "Merged"
-                    ExportMediaType.COMPRESS_VIDEO -> "Compressed"
-                }
-                recentProjects = recentStore.record(
-                    RecentProject(
-                        id = job.id,
-                        fileName = job.fileName,
-                        subtitle = "Exported • $label",
-                        isAudio = isAudio,
-                        cover = job.cover,
-                        sourceUriString = job.sourceUriString,
-                        timestampMs = System.currentTimeMillis()
-                    )
-                )
+                recentProjects = recentStore.record(buildRecentProjectFromJob(job))
             }
         )
     }
@@ -213,11 +176,14 @@ private fun NexoToolContent(
     }
     val presetsVm = remember(presetsRepo) { PresetsViewModel(repository = presetsRepo) }
 
+    val appContext = LocalContext.current
     var destination by remember { mutableStateOf<NexoDestination>(NexoDestination.Studio) }
     var searchQuery by remember { mutableStateOf("") }
     var showInfoDialog by remember { mutableStateOf(false) }
     var infoTitle by remember { mutableStateOf("") }
     var infoBody by remember { mutableStateOf("") }
+    var recentActionTarget by remember { mutableStateOf<RecentProject?>(null) }
+    var recentPreviewTarget by remember { mutableStateOf<RecentProject?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     NexoAppEffectCollectors(
@@ -231,6 +197,7 @@ private fun NexoToolContent(
         settingsVm = settingsVm,
         onNavigate = { destination = it }
     )
+    ExportQueueBackgroundObserver(context = appContext, queueVm = queueVm)
 
     val showBottomBar = destination is NexoDestination.Studio ||
         destination is NexoDestination.ExportQueue ||
@@ -259,13 +226,17 @@ private fun NexoToolContent(
                             StudioUiEvent.OpenMerge -> destination = NexoDestination.Merge
                             StudioUiEvent.OpenCompress -> destination = NexoDestination.Compress
                             is StudioUiEvent.OpenRecentProject -> {
-                                val srcUri = event.project.sourceUriString
-                                if (event.project.isAudio) {
-                                    if (!srcUri.isNullOrBlank()) audioVm.onEvent(AudioStudioUiEvent.PickSourceMedia(srcUri))
-                                    destination = NexoDestination.AudioStudio
+                                if (!event.project.outputPath.isNullOrBlank()) {
+                                    recentActionTarget = event.project
                                 } else {
-                                    if (!srcUri.isNullOrBlank()) splitterVm.onEvent(VideoSplitterUiEvent.PickSourceVideo(srcUri))
-                                    destination = NexoDestination.VideoSplitter
+                                    val srcUri = event.project.sourceUriString
+                                    if (event.project.isAudio) {
+                                        if (!srcUri.isNullOrBlank()) audioVm.onEvent(AudioStudioUiEvent.PickSourceMedia(srcUri))
+                                        destination = NexoDestination.AudioStudio
+                                    } else {
+                                        if (!srcUri.isNullOrBlank()) splitterVm.onEvent(VideoSplitterUiEvent.PickSourceVideo(srcUri))
+                                        destination = NexoDestination.VideoSplitter
+                                    }
                                 }
                             }
                             StudioUiEvent.ClearRecentProjects -> {
@@ -348,7 +319,8 @@ private fun NexoToolContent(
                         state = s,
                         onEvent = queueVm::onEvent,
                         onOpenVideoSplitter = { destination = NexoDestination.VideoSplitter },
-                        onOpenAudioStudio = { destination = NexoDestination.AudioStudio }
+                        onOpenAudioStudio = { destination = NexoDestination.AudioStudio },
+                        onShareOutput = { path, name -> shareExportedMedia(appContext, path, name) }
                     )
                 }
                 NexoDestination.Presets -> {
@@ -374,16 +346,34 @@ private fun NexoToolContent(
         }
     }
 
-    if (showInfoDialog) {
-        AlertDialog(
-            onDismissRequest = { showInfoDialog = false },
-            title = { Text(infoTitle) },
-            text = { Text(infoBody, style = MaterialTheme.typography.bodyMedium) },
-            confirmButton = {
-                TextButton(onClick = { showInfoDialog = false }) {
-                    Text(stringResource(R.string.action_close))
-                }
+    RecentProjectModals(
+        actionProject = recentActionTarget,
+        previewProject = recentPreviewTarget,
+        onDismissAction = { recentActionTarget = null },
+        onDismissPreview = { recentPreviewTarget = null },
+        onPlayOutput = { proj ->
+            recentActionTarget = null
+            recentPreviewTarget = proj
+        },
+        onShareOutput = { path, name -> shareExportedMedia(appContext, path, name) },
+        onOpenInEditor = { proj ->
+            recentActionTarget = null
+            val targetUri = proj.sourceUriString ?: proj.outputPath
+            if (proj.isAudio) {
+                if (!targetUri.isNullOrBlank()) audioVm.onEvent(AudioStudioUiEvent.PickSourceMedia(targetUri))
+                destination = NexoDestination.AudioStudio
+            } else {
+                if (!targetUri.isNullOrBlank()) splitterVm.onEvent(VideoSplitterUiEvent.PickSourceVideo(targetUri))
+                destination = NexoDestination.VideoSplitter
             }
+        }
+    )
+
+    if (showInfoDialog) {
+        NexoHelpInfoDialog(
+            title = infoTitle,
+            body = infoBody,
+            onDismiss = { showInfoDialog = false }
         )
     }
 }

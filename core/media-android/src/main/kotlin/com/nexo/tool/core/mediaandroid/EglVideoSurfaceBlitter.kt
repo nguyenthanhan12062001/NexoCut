@@ -64,6 +64,40 @@ internal class EglVideoSurfaceBlitter(encoderInputSurface: Surface) : AutoClosea
         decoderOutputSurface = Surface(surfaceTexture)
     }
 
+    fun resetTransform() {
+        Matrix.setIdentityM(mvpMatrix, 0)
+    }
+
+    /**
+     * Fits source video frame cleanly inside target surface dimensions without aspect distortion.
+     */
+    fun setAspectFitTransform(
+        srcWidth: Int,
+        srcHeight: Int,
+        relativeRotationDegrees: Int,
+        dstWidth: Int,
+        dstHeight: Int
+    ) {
+        val rot = ((relativeRotationDegrees % 360) + 360) % 360
+        val orientedW = if (rot == 90 || rot == 270) srcHeight.coerceAtLeast(1) else srcWidth.coerceAtLeast(1)
+        val orientedH = if (rot == 90 || rot == 270) srcWidth.coerceAtLeast(1) else srcHeight.coerceAtLeast(1)
+        val srcAspect = orientedW.toFloat() / orientedH.toFloat()
+        val dstAspect = dstWidth.coerceAtLeast(1).toFloat() / dstHeight.coerceAtLeast(1).toFloat()
+
+        var scaleX = 1f
+        var scaleY = 1f
+        if (srcAspect > dstAspect) {
+            scaleY = dstAspect / srcAspect
+        } else if (dstAspect > srcAspect) {
+            scaleX = srcAspect / dstAspect
+        }
+        Matrix.setIdentityM(mvpMatrix, 0)
+        if (rot != 0) {
+            Matrix.rotateM(mvpMatrix, 0, -rot.toFloat(), 0f, 0f, 1f)
+        }
+        Matrix.scaleM(mvpMatrix, 0, scaleX, scaleY, 1f)
+    }
+
     fun awaitNewImage(timeoutMs: Long = 2_500L): Boolean {
         synchronized(frameSync) {
             val deadline = System.currentTimeMillis() + timeoutMs

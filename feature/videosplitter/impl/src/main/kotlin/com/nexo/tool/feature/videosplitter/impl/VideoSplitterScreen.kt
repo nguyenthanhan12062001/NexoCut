@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
+import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Output
 import androidx.compose.material.icons.rounded.VideoLibrary
@@ -201,6 +202,27 @@ fun VideoSplitterScreen(
                         overlapMs = state.overlapMs,
                         segments = state.segments
                     )
+                }
+            }
+            if (state.hasRealSource) {
+                item {
+                    OutlinedButton(
+                        onClick = { onEvent(VideoSplitterUiEvent.CutAtPlayhead) },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("splitter_cut_at_playhead_button")
+                    ) {
+                        Icon(Icons.Rounded.ContentCut, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(
+                                R.string.splitter_cut_at_playhead,
+                                com.nexo.tool.core.common.TimeFormatter.formatMmSs(state.playheadMs)
+                            )
+                        )
+                    }
                 }
             }
             item { SplitControlsSection(state = state, onEvent = onEvent) }

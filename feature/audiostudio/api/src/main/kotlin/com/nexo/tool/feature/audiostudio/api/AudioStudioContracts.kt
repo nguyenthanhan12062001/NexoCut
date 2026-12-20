@@ -16,6 +16,7 @@ data class AudioStudioUiState(
     val isLoadingSource: Boolean = false,
     val fadeInMs: Long = 1_000L,
     val fadeOutMs: Long = 1_000L,
+    val normalizeAudio: Boolean = false,
     val outputFormat: AudioOutputFormat = AudioOutputFormat.MP3_320,
     val trackTitle: String = "",
     val trackArtist: String = "",
@@ -26,6 +27,7 @@ data class AudioStudioUiState(
     val errorMessage: String? = null
 ) {
     val hasRealSource: Boolean get() = !sourceUriString.isNullOrBlank()
+    val usesDspReencode: Boolean get() = fadeInMs > 0L || fadeOutMs > 0L || normalizeAudio
 }
 
 sealed interface AudioStudioUiEvent {
@@ -37,6 +39,7 @@ sealed interface AudioStudioUiEvent {
     data class UpdateTrimEndFraction(val fraction: Float) : AudioStudioUiEvent
     data object CycleFadeIn : AudioStudioUiEvent
     data object CycleFadeOut : AudioStudioUiEvent
+    data object ToggleNormalizeAudio : AudioStudioUiEvent
     data class SelectFormat(val format: AudioOutputFormat) : AudioStudioUiEvent
     data class UpdateCover(val cover: CoverRef) : AudioStudioUiEvent
     data class SetId3DialogVisible(val visible: Boolean) : AudioStudioUiEvent

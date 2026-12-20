@@ -13,6 +13,7 @@ data class CompressUiState(
     val cover: CoverRef = CoverRef(),
     val selectedPreset: CompressPreset = CompressPreset.BALANCED_720P,
     val customBitrateKbps: Int = 2_000,
+    val targetFps: Int = 0,
     val keepAudio: Boolean = true,
     val outputBaseName: String = "compressed_video",
     val isInspecting: Boolean = false,
@@ -45,6 +46,7 @@ sealed interface CompressUiEvent {
     data class PickSourceVideo(val uriString: String) : CompressUiEvent
     data class SelectPreset(val preset: CompressPreset) : CompressUiEvent
     data class ChangeCustomBitrate(val bitrateKbps: Int) : CompressUiEvent
+    data class SelectTargetFps(val fps: Int) : CompressUiEvent
     data class ToggleKeepAudio(val keepAudio: Boolean) : CompressUiEvent
     data class UpdateOutputName(val name: String) : CompressUiEvent
     data object DismissError : CompressUiEvent

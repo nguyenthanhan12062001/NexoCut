@@ -53,7 +53,11 @@ object RealMediaMerger {
             mergeWithMuxer(context, plan, includeVideo = false, outFile = outFile, onProgress = onProgress) to "audio/mp4"
         } else {
             val outFile = File(targetDir, "$stem.mp4")
-            mergeWithMuxer(context, plan, includeVideo = true, outFile = outFile, onProgress = onProgress) to "video/mp4"
+            if (SmartMediaMergeTranscoder.requiresNormalization(context, plan)) {
+                SmartMediaMergeTranscoder.mergeNormalizedVideo(context, plan, outFile, onProgress) to "video/mp4"
+            } else {
+                mergeWithMuxer(context, plan, includeVideo = true, outFile = outFile, onProgress = onProgress) to "video/mp4"
+            }
         }
 
         val exported = if (useSaf) {

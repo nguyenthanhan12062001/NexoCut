@@ -108,7 +108,8 @@ data class AudioTrimPlan(
     val fadeInMs: Long,
     val fadeOutMs: Long,
     val outputFormat: AudioOutputFormat,
-    val id3: Id3Metadata
+    val id3: Id3Metadata,
+    val normalizeAudio: Boolean = false
 )
 
 data class ExportJob(
@@ -124,6 +125,7 @@ data class ExportJob(
     val exportEndMs: Long = 0L,
     val outputPath: String? = null,
     val errorMessage: String? = null,
+    val frameAccurate: Boolean = false,
     val audioTrimPlan: AudioTrimPlan? = null,
     val mergePlan: MergePlan? = null,
     val compressPlan: VideoCompressPlan? = null
@@ -172,7 +174,8 @@ data class VideoCompressPlan(
     val maxLongSidePx: Int,
     val targetBitrateBps: Int,
     val keepAudio: Boolean,
-    val outputBaseName: String
+    val outputBaseName: String,
+    val targetFps: Int = 0
 )
 
 data class ToolPreset(
@@ -193,6 +196,7 @@ data class RecentProject(
     val isAudio: Boolean,
     val cover: CoverRef = CoverRef(),
     val sourceUriString: String? = null,
+    val outputPath: String? = null,
     val timestampMs: Long = 0L
 )
 

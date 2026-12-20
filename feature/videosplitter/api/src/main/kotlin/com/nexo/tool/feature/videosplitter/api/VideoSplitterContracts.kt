@@ -19,7 +19,8 @@ data class VideoSplitterUiState(
     val activeCoverTargetIndex: Int? = null,
     val engineBackend: String = "",
     val errorMessage: String? = null,
-    val isLoadingSource: Boolean = false
+    val isLoadingSource: Boolean = false,
+    val frameAccurate: Boolean = false
 ) {
     val hasRealSource: Boolean get() = !sourceUriString.isNullOrBlank()
 }
@@ -33,6 +34,8 @@ sealed interface VideoSplitterUiEvent {
     data class AdjustOverlap(val deltaMs: Long) : VideoSplitterUiEvent
     data class AdjustSegmentDuration(val deltaMs: Long) : VideoSplitterUiEvent
     data class AddCustomCutAt(val positionMs: Long) : VideoSplitterUiEvent
+    data object CutAtPlayhead : VideoSplitterUiEvent
+    data class ToggleFrameAccurate(val enabled: Boolean) : VideoSplitterUiEvent
     data class RemoveCustomCut(val positionMs: Long) : VideoSplitterUiEvent
     data class UpdateSegmentCover(val segmentIndex: Int, val cover: CoverRef) : VideoSplitterUiEvent
     data class ApplyPreset(val segmentDurationMs: Long, val overlapMs: Long) : VideoSplitterUiEvent

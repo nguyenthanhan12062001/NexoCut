@@ -56,6 +56,7 @@ import com.nexo.tool.core.ui.theme.StatusWarning
 import com.nexo.tool.feature.compress.api.CompressUiEvent
 import com.nexo.tool.feature.compress.api.CompressUiState
 import com.nexo.tool.feature.compress.impl.components.CompressEstimateCard
+import com.nexo.tool.feature.compress.impl.components.CompressFpsSelectorRow
 import com.nexo.tool.feature.compress.impl.components.CompressPresetChip
 import com.nexo.tool.feature.compress.impl.components.CompressSourceCard
 import kotlin.math.roundToInt
@@ -222,6 +223,13 @@ fun CompressScreen(
                         }
                     }
                 }
+            }
+
+            item {
+                CompressFpsSelectorRow(
+                    selectedFps = state.targetFps,
+                    onSelectFps = { onEvent(CompressUiEvent.SelectTargetFps(it)) }
+                )
             }
 
             item {

@@ -10,12 +10,14 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -87,3 +89,59 @@ internal fun NexoBottomNavigationBar(
         )
     }
 }
+
+@Composable
+internal fun NexoHelpInfoDialog(
+    title: String,
+    body: String,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Text(body, style = MaterialTheme.typography.bodyMedium) },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_close))
+            }
+        }
+    )
+}
+
+internal fun buildRecentProjectFromJob(job: com.nexo.tool.core.model.ExportJob): com.nexo.tool.core.model.RecentProject {
+    val isAudio = job.mediaType == com.nexo.tool.core.model.ExportMediaType.AUDIO_TRACK ||
+        (job.mediaType == com.nexo.tool.core.model.ExportMediaType.MERGE_MEDIA &&
+            (job.fileName.lowercase().endsWith(".mp3") || job.fileName.lowercase().endsWith(".m4a")))
+    val label = when (job.mediaType) {
+        com.nexo.tool.core.model.ExportMediaType.VIDEO_PART -> "Video"
+        com.nexo.tool.core.model.ExportMediaType.AUDIO_TRACK -> "Audio"
+        com.nexo.tool.core.model.ExportMediaType.MERGE_MEDIA -> "Merged"
+        com.nexo.tool.core.model.ExportMediaType.COMPRESS_VIDEO -> "Compressed"
+    }
+    return com.nexo.tool.core.model.RecentProject(
+        id = job.id,
+        fileName = job.fileName,
+        subtitle = "Exported • $label",
+        isAudio = isAudio,
+        cover = job.cover,
+        sourceUriString = job.sourceUriString,
+        outputPath = job.outputPath,
+        timestampMs = System.currentTimeMillis()
+    )
+}
+
+@Composable
+internal fun SyncSystemBarsAppearance(darkTheme: Boolean) {
+    val view = androidx.compose.ui.platform.LocalView.current
+    if (!view.isInEditMode) {
+        androidx.compose.runtime.SideEffect {
+            val window = (view.context as? android.app.Activity)?.window ?: return@SideEffect
+            val insetsController = androidx.core.view.WindowCompat.getInsetsController(window, view)
+            insetsController.isAppearanceLightStatusBars = !darkTheme
+            insetsController.isAppearanceLightNavigationBars = !darkTheme
+        }
+    }
+}
+
+
+

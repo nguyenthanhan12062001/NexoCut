@@ -24,6 +24,7 @@ internal class RecentProjectsStore(context: Context) {
                     val obj = array.optJSONObject(i) ?: continue
                     val uri = obj.optString("sourceUri").takeIf { it.isNotBlank() }
                     val coverUri = obj.optString("coverUri").takeIf { it.isNotBlank() }
+                    val outPath = obj.optString("outputPath").takeIf { it.isNotBlank() }
                     add(
                         RecentProject(
                             id = obj.getString("id"),
@@ -32,6 +33,7 @@ internal class RecentProjectsStore(context: Context) {
                             isAudio = obj.optBoolean("isAudio", false),
                             cover = if (coverUri != null) CoverRef(CoverSourceKind.URI, coverUri) else CoverRef(),
                             sourceUriString = uri,
+                            outputPath = outPath,
                             timestampMs = obj.optLong("timestampMs", 0L)
                         )
                     )
@@ -63,6 +65,7 @@ internal class RecentProjectsStore(context: Context) {
                     put("isAudio", p.isAudio)
                     put("coverUri", p.cover.uriString.orEmpty())
                     put("sourceUri", p.sourceUriString.orEmpty())
+                    put("outputPath", p.outputPath.orEmpty())
                     put("timestampMs", p.timestampMs)
                 }
             )

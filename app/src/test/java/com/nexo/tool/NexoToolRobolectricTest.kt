@@ -29,12 +29,12 @@ class NexoToolRobolectricTest {
     val composeRule = createComposeRule()
 
     @Test
-    fun `app identity matches NexoCut and com_nexo_tool v1_2_0`() {
+    fun `app identity matches NexoCut and com_nexo_tool v1_3_0`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         assertEquals("NexoCut", context.getString(R.string.app_name))
         assertEquals("com.nexo.tool", BuildConfig.APPLICATION_ID)
-        assertEquals("1.2.0", BuildConfig.VERSION_NAME)
-        assertEquals(3, BuildConfig.VERSION_CODE)
+        assertEquals("1.3.0", BuildConfig.VERSION_NAME)
+        assertEquals(4, BuildConfig.VERSION_CODE)
     }
 
     @Test
@@ -59,6 +59,9 @@ class NexoToolRobolectricTest {
         composeRule.onNodeWithTag("overlap_increase_button").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("overlap_value_text").assertTextEquals("4s")
+
+        composeRule.onNodeWithTag("splitter_frame_accurate_switch").performScrollTo().performClick()
+        composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("splitter_back_button").performClick()
         composeRule.waitForIdle()
@@ -88,6 +91,13 @@ class NexoToolRobolectricTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("compress_screen").assertIsDisplayed()
         composeRule.onNodeWithTag("compress_empty_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("compress_list")
+            .performScrollToNode(hasTestTag("compress_fps_chip_30"))
+        composeRule.onNodeWithTag("compress_fps_chip_30").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("compress_fps_chip_60").performClick()
+        composeRule.waitForIdle()
+
         composeRule.onNodeWithTag("compress_list")
             .performScrollToNode(hasTestTag("compress_preset_custom"))
         composeRule.onNodeWithTag("compress_preset_custom").performClick()

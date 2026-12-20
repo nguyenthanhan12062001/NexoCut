@@ -19,6 +19,7 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -88,6 +89,7 @@ internal fun AudioSourceFileCard(
 @Composable
 internal fun AudioOutputFormatBadge(
     isMp3Source: Boolean,
+    usesDspReencode: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     Surface(
@@ -108,11 +110,53 @@ internal fun AudioOutputFormatBadge(
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = stringResource(
-                    if (isMp3Source) R.string.audio_format_lossless_mp3
-                    else R.string.audio_format_lossless_m4a
+                    when {
+                        usesDspReencode -> R.string.audio_format_dsp_m4a
+                        isMp3Source -> R.string.audio_format_lossless_mp3
+                        else -> R.string.audio_format_lossless_m4a
+                    }
                 ),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+    }
+}
+
+@Composable
+internal fun AudioNormalizeToggleCard(
+    checked: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onToggle,
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.audio_normalize_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                Text(
+                    text = stringResource(R.string.audio_normalize_subtitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Switch(
+                checked = checked,
+                onCheckedChange = { onToggle() },
+                modifier = Modifier.testTag("audio_normalize_switch")
             )
         }
     }

@@ -61,6 +61,7 @@ import com.nexo.tool.core.ui.theme.NexoVioletBright
 import com.nexo.tool.feature.audiostudio.api.AudioStudioUiEvent
 import com.nexo.tool.feature.audiostudio.api.AudioStudioUiState
 import com.nexo.tool.feature.audiostudio.impl.components.AudioId3CoverCard
+import com.nexo.tool.feature.audiostudio.impl.components.AudioNormalizeToggleCard
 import com.nexo.tool.feature.audiostudio.impl.components.AudioOutputFormatBadge
 import com.nexo.tool.feature.audiostudio.impl.components.AudioPlaybackController
 import com.nexo.tool.feature.audiostudio.impl.components.AudioSourceFileCard
@@ -312,7 +313,19 @@ fun AudioStudioScreen(
                     }
                 }
 
-                item { AudioOutputFormatBadge(isMp3Source = isMp3Source) }
+                item {
+                    AudioNormalizeToggleCard(
+                        checked = state.normalizeAudio,
+                        onToggle = { onEvent(AudioStudioUiEvent.ToggleNormalizeAudio) }
+                    )
+                }
+
+                item {
+                    AudioOutputFormatBadge(
+                        isMp3Source = isMp3Source,
+                        usesDspReencode = state.usesDspReencode
+                    )
+                }
 
                 item {
                     AudioId3CoverCard(
@@ -327,6 +340,7 @@ fun AudioStudioScreen(
         }
 
         Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+            val exportExt = if (!state.usesDspReencode && isMp3Source) "MP3" else "M4A"
             Button(
                 onClick = { onEvent(AudioStudioUiEvent.RequestExportMp3) },
                 enabled = state.hasRealSource,
@@ -338,7 +352,7 @@ fun AudioStudioScreen(
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = if (state.hasRealSource) {
-                        "${stringResource(R.string.audio_export_cta)} (${if (isMp3Source) "MP3" else "M4A"})"
+                        "${stringResource(R.string.audio_export_cta)} ($exportExt)"
                     } else stringResource(R.string.audio_pick_file_first),
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
                 )

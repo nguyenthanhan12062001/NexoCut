@@ -55,6 +55,9 @@ class CompressViewModel(
                     )
                 }
             }
+            is CompressUiEvent.SelectTargetFps -> _uiState.update {
+                it.copy(targetFps = if (event.fps in listOf(0, 30, 60)) event.fps else 0)
+            }
             is CompressUiEvent.ToggleKeepAudio -> _uiState.update { it.copy(keepAudio = event.keepAudio) }
             is CompressUiEvent.UpdateOutputName -> _uiState.update { it.copy(outputBaseName = event.name) }
             CompressUiEvent.DismissError -> _uiState.update { it.copy(errorMessage = null) }
@@ -116,7 +119,8 @@ class CompressViewModel(
                 maxLongSidePx = state.selectedPreset.maxLongSidePx,
                 targetBitrateBps = state.effectiveBitrateBps,
                 keepAudio = state.keepAudio,
-                outputBaseName = state.outputBaseName
+                outputBaseName = state.outputBaseName,
+                targetFps = state.targetFps
             )
             val job = mediaRepository.buildCompressJob(plan)
             onJobQueued(job)

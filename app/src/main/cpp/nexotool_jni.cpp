@@ -103,6 +103,43 @@ Java_com_nexo_tool_core_nativeengine_JniNativeBridge_nativeComputeFadeGain(
     );
 }
 
+JNIEXPORT jshortArray JNICALL
+Java_com_nexo_tool_core_nativeengine_JniNativeBridge_nativeApplyFadeEnvelopePcm16(
+    JNIEnv* env,
+    jobject /*thiz*/,
+    jshortArray pcmSamples,
+    jint sampleRateHz,
+    jint channels,
+    jlong fadeInMs,
+    jlong fadeOutMs,
+    jboolean normalizePeak
+) {
+    if (pcmSamples == nullptr) return nullptr;
+    const jsize len = env->GetArrayLength(pcmSamples);
+    std::vector<int16_t> samples(static_cast<size_t>(len));
+    if (len > 0) {
+        env->GetShortArrayRegion(
+            pcmSamples,
+            0,
+            len,
+            reinterpret_cast<jshort*>(samples.data())
+        );
+    }
+    nexotool::ApplyFadeEnvelopePcm16(
+        samples,
+        static_cast<int32_t>(sampleRateHz),
+        static_cast<int32_t>(channels),
+        static_cast<int64_t>(fadeInMs),
+        static_cast<int64_t>(fadeOutMs),
+        normalizePeak == JNI_TRUE
+    );
+    jshortArray out = env->NewShortArray(len);
+    if (out != nullptr && len > 0) {
+        env->SetShortArrayRegion(out, 0, len, reinterpret_cast<const jshort*>(samples.data()));
+    }
+    return out;
+}
+
 JNIEXPORT jbyteArray JNICALL
 Java_com_nexo_tool_core_nativeengine_JniNativeBridge_nativeBuildId3v23Tag(
     JNIEnv* env,

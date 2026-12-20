@@ -48,3 +48,20 @@ if(ANDROID)
         target_link_libraries(nexotool_engine PRIVATE ${log-lib})
     endif()
 endif()
+
+option(NEXOTOOL_BUILD_TESTS "Build standalone C++17 unit tests" OFF)
+if(NEXOTOOL_BUILD_TESTS AND NOT ANDROID)
+    enable_testing()
+    add_executable(
+        nexotool_core_test
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/nexotool_core_test.cpp"
+    )
+    target_link_libraries(nexotool_core_test PRIVATE nexotool_core)
+    if(MSVC)
+        target_compile_options(nexotool_core_test PRIVATE /W4)
+    else()
+        target_compile_options(nexotool_core_test PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+    add_test(NAME nexotool_core_test COMMAND nexotool_core_test)
+endif()
+

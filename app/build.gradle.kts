@@ -16,8 +16,10 @@ val requireGitHistoryProp = providers.gradleProperty("nexotool.requireGitHistory
 
 @Suppress("UNCHECKED_CAST")
 val resolvedAppVersion: Map<String, Any> = run {
-  val versionFile = rootProject.layout.projectDirectory.file("version.json").asFile
-  val parsed = JsonSlurper().parse(versionFile) as Map<String, Any>
+  val versionJsonText = providers.fileContents(
+    rootProject.layout.projectDirectory.file("version.json")
+  ).asText.get()
+  val parsed = JsonSlurper().parseText(versionJsonText) as Map<String, Any>
   val channels = parsed["channels"] as Map<String, Any>
   val targetChannel = versionChannelProp.get()
   val ch = channels[targetChannel] as? Map<String, Any>

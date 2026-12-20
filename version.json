@@ -7,28 +7,28 @@
     "betaPattern": "^v\\d+\\.\\d+\\.\\d+-beta\\.\\d+$",
     "stablePattern": "^v\\d+\\.\\d+\\.\\d+$"
   },
-  "maxIssuedVersionCode": 3,
+  "maxIssuedVersionCode": 4,
   "defaultChannel": "stable",
   "channels": {
     "stable": {
-      "versionName": "1.2.0",
-      "versionCode": 3,
+      "versionName": "1.3.0",
+      "versionCode": 4,
       "minSupportedVersionCode": 1,
       "status": "draft",
-      "releaseTag": "v1.2.0",
+      "releaseTag": "v1.3.0",
       "releaseDate": "2026-12-20",
       "markAsLatest": true,
-      "releaseNotes": "Hoàn thiện đầy đủ Ghép nối Video & Âm thanh (lossless MediaExtractor/MediaMuxer + nối MP3), Nén dung lượng video (H.264/AVC MediaCodec phần cứng), xóa toàn bộ dữ liệu mẫu, bổ sung empty state Studio Bento, lưu bền vững Presets & Dự án gần đây, chỉnh mốc cắt tùy chỉnh, nhúng ảnh bìa ID3v2.3 APIC và hàng đợi xuất tuần tự có Hủy/Thử lại."
+      "releaseNotes": "Nâng cấp v1.3.0: Xử lý Audio DSP PCM16 (Fade In/Out + Chuẩn hóa âm lượng) qua lõi C++17 xuất M4A AAC-LC, Ghép nối thông minh tự đồng bộ H.264/AAC khi khác thông số, Cắt chính xác từng khung hình & nút Cắt tại đây trên VideoSplitter, chọn FPS đầu ra (Gốc/30/60) khi nén video, chia sẻ FileProvider & modal Dự án gần đây, Foreground Service hiển thị tiến trình nền và bộ unit test C++17 CTest trên CI."
     },
     "beta": {
-      "versionName": "1.2.0-beta.1",
-      "versionCode": 3,
+      "versionName": "1.3.0-beta.1",
+      "versionCode": 4,
       "minSupportedVersionCode": 1,
       "status": "draft",
-      "releaseTag": "v1.2.0-beta.1",
+      "releaseTag": "v1.3.0-beta.1",
       "releaseDate": "2026-12-20",
       "markAsLatest": false,
-      "releaseNotes": "Bản thử nghiệm v1.2.0 bổ sung Ghép nối Media, Nén video phần cứng, empty state mới và loại bỏ toàn bộ dữ liệu mẫu."
+      "releaseNotes": "Bản thử nghiệm v1.3.0 với C++17 Audio DSP export, Smart Merge đa chuẩn, Frame-accurate Cut, Target FPS nén video, Foreground Service, Share Sheet và C++17 CTest."
     }
   },
   "history": []

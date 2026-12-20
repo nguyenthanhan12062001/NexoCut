@@ -26,3 +26,8 @@ sealed interface PresetsUiEvent {
     ) : PresetsUiEvent
     data class DeletePreset(val presetId: String) : PresetsUiEvent
 }
+
+interface PresetsRepository {
+    fun readPresets(): List<ToolPreset>
+    fun savePresets(presets: List<ToolPreset>)
+}

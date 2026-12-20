@@ -17,10 +17,12 @@ import kotlinx.coroutines.launch
 
 class ExportQueueViewModel(
     private val coreEngine: NexoCoreEngine,
-    private val mediaRepository: MediaPipelineRepository
+    private val mediaRepository: MediaPipelineRepository,
+    private val onJobCompleted: (ExportJob) -> Unit = {}
 ) : ViewModel() {
 
-    private val activeRunners = mutableMapOf<String, Job>()
+    private var activeRunner: Job? = null
+    private var activeJobId: String? = null
 
     private val _uiState = MutableStateFlow(ExportQueueUiState())
     val uiState: StateFlow<ExportQueueUiState> = _uiState.asStateFlow()
@@ -29,33 +31,55 @@ class ExportQueueViewModel(
         when (event) {
             is ExportQueueUiEvent.EnqueueJobs -> {
                 _uiState.update { state -> state.copy(jobs = event.newJobs + state.jobs) }
-                event.newJobs.firstOrNull()?.let { startJobRunner(it) }
+                startNextQueuedJobIfIdle()
             }
             is ExportQueueUiEvent.TogglePauseResume -> {
                 val target = _uiState.value.jobs.find { it.id == event.jobId } ?: return
-                if (target.status == ExportJobStatus.RUNNING) {
-                    if (coreEngine.canTransitionJobState(target.status, ExportJobStatus.PAUSED)) {
-                        activeRunners.remove(target.id)?.cancel()
-                        updateJobStatus(target.id, ExportJobStatus.PAUSED)
+                if (target.status == ExportJobStatus.QUEUED && activeRunner == null) {
+                    startJobRunner(target)
+                }
+            }
+            is ExportQueueUiEvent.RetryJob -> {
+                val target = _uiState.value.jobs.find { it.id == event.jobId } ?: return
+                if (target.status == ExportJobStatus.FAILED || target.status == ExportJobStatus.CANCELLED) {
+                    _uiState.update { state ->
+                        state.copy(
+                            jobs = state.jobs.map {
+                                if (it.id == target.id) {
+                                    it.copy(
+                                        status = ExportJobStatus.QUEUED,
+                                        progressPercent = 0,
+                                        errorMessage = null
+                                    )
+                                } else {
+                                    it
+                                }
+                            }
+                        )
                     }
-                } else if (target.status == ExportJobStatus.PAUSED || target.status == ExportJobStatus.QUEUED) {
-                    if (coreEngine.canTransitionJobState(target.status, ExportJobStatus.RUNNING)) {
-                        startJobRunner(target)
-                    }
+                    startNextQueuedJobIfIdle()
                 }
             }
             is ExportQueueUiEvent.CancelJob -> {
                 val target = _uiState.value.jobs.find { it.id == event.jobId } ?: return
                 if (coreEngine.canTransitionJobState(target.status, ExportJobStatus.CANCELLED)) {
-                    activeRunners.remove(target.id)?.cancel()
-                    updateJobStatus(target.id, ExportJobStatus.CANCELLED)
+                    val wasActive = activeJobId == target.id
+                    if (wasActive) {
+                        activeRunner?.cancel()
+                        activeRunner = null
+                        activeJobId = null
+                    }
+                    updateJob(target.id) { it.copy(status = ExportJobStatus.CANCELLED) }
+                    if (wasActive) startNextQueuedJobIfIdle()
                 }
             }
             ExportQueueUiEvent.ClearCompleted -> {
                 _uiState.update { state ->
                     state.copy(
                         jobs = state.jobs.filterNot {
-                            it.status == ExportJobStatus.COMPLETED || it.status == ExportJobStatus.CANCELLED
+                            it.status == ExportJobStatus.COMPLETED ||
+                                it.status == ExportJobStatus.CANCELLED ||
+                                it.status == ExportJobStatus.FAILED
                         }
                     )
                 }
@@ -63,22 +87,38 @@ class ExportQueueViewModel(
         }
     }
 
-    private fun startJobRunner(job: ExportJob) {
-        activeRunners.remove(job.id)?.cancel()
-        val runner = viewModelScope.launch {
-            mediaRepository.processJobProgress(job).collect { updated ->
-                _uiState.update { state ->
-                    state.copy(jobs = state.jobs.map { if (it.id == updated.id) updated else it })
-                }
-            }
-            activeRunners.remove(job.id)
-        }
-        activeRunners[job.id] = runner
+    private fun startNextQueuedJobIfIdle() {
+        if (activeRunner?.isActive == true) return
+        val next = _uiState.value.jobs.lastOrNull { it.status == ExportJobStatus.QUEUED } ?: return
+        startJobRunner(next)
     }
 
-    private fun updateJobStatus(jobId: String, status: ExportJobStatus) {
+    private fun startJobRunner(job: ExportJob) {
+        activeRunner?.cancel()
+        activeJobId = job.id
+        activeRunner = viewModelScope.launch {
+            try {
+                mediaRepository.processJobProgress(job).collect { updated ->
+                    _uiState.update { state ->
+                        state.copy(jobs = state.jobs.map { if (it.id == updated.id) updated else it })
+                    }
+                    if (updated.status == ExportJobStatus.COMPLETED) {
+                        onJobCompleted(updated)
+                    }
+                }
+            } finally {
+                if (activeJobId == job.id) {
+                    activeRunner = null
+                    activeJobId = null
+                    startNextQueuedJobIfIdle()
+                }
+            }
+        }
+    }
+
+    private fun updateJob(jobId: String, transform: (ExportJob) -> ExportJob) {
         _uiState.update { state ->
-            state.copy(jobs = state.jobs.map { if (it.id == jobId) it.copy(status = status) else it })
+            state.copy(jobs = state.jobs.map { if (it.id == jobId) transform(it) else it })
         }
     }
 }

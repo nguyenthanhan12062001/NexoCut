@@ -60,7 +60,9 @@ internal fun OutputPreviewDialog(
     onDismiss: () -> Unit
 ) {
     val path = job.outputPath ?: return
-    val isVideo = job.mediaType == ExportMediaType.VIDEO_PART
+    val isVideo = job.mediaType == ExportMediaType.VIDEO_PART ||
+        job.mediaType == ExportMediaType.COMPRESS_VIDEO ||
+        (job.mediaType == ExportMediaType.MERGE_MEDIA && job.fileName.lowercase().endsWith(".mp4"))
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.testTag("queue_output_preview_dialog"),

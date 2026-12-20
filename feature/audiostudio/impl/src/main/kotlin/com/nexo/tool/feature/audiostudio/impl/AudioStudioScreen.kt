@@ -4,9 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,8 +23,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AudioFile
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -40,29 +40,30 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nexo.tool.core.common.TimeFormatter
-import com.nexo.tool.core.model.AudioOutputFormat
 import com.nexo.tool.core.model.CoverRef
 import com.nexo.tool.core.model.CoverSourceKind
 import com.nexo.tool.core.ui.R
-import com.nexo.tool.core.ui.components.CoverThumbnail
+import com.nexo.tool.core.ui.components.NexoEmptyStateCard
 import com.nexo.tool.core.ui.theme.NexoTeal
+import com.nexo.tool.core.ui.theme.NexoTealDeep
 import com.nexo.tool.core.ui.theme.NexoViolet
 import com.nexo.tool.core.ui.theme.NexoVioletBright
 import com.nexo.tool.feature.audiostudio.api.AudioStudioUiEvent
 import com.nexo.tool.feature.audiostudio.api.AudioStudioUiState
+import com.nexo.tool.feature.audiostudio.impl.components.AudioId3CoverCard
+import com.nexo.tool.feature.audiostudio.impl.components.AudioOutputFormatBadge
 import com.nexo.tool.feature.audiostudio.impl.components.AudioPlaybackController
+import com.nexo.tool.feature.audiostudio.impl.components.AudioSourceFileCard
 import com.nexo.tool.feature.audiostudio.impl.components.AudioWaveformCanvas
 import com.nexo.tool.feature.audiostudio.impl.components.FadeCard
 import com.nexo.tool.feature.audiostudio.impl.components.Id3EditDialog
@@ -94,12 +95,10 @@ fun AudioStudioScreen(
         }
     }
 
-    AudioPlaybackController(
-        state = state,
-        onEvent = onEvent,
-        computeFadeGain = computeFadeGain
-    )
+    AudioPlaybackController(state = state, onEvent = onEvent, computeFadeGain = computeFadeGain)
 
+    val openMediaPicker = { mediaPickerLauncher.launch(arrayOf("audio/*", "video/mp4")) }
+    val isMp3Source = state.sourceFileName.lowercase().endsWith(".mp3")
     val startFraction = (state.trimStartMs.toFloat() / state.totalDurationMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
     val endFraction = (state.trimEndMs.toFloat() / state.totalDurationMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
     val playheadFraction = if (state.hasRealSource) {
@@ -133,7 +132,7 @@ fun AudioStudioScreen(
                 overflow = TextOverflow.Ellipsis
             )
             IconButton(
-                onClick = { mediaPickerLauncher.launch(arrayOf("audio/*", "video/mp4")) },
+                onClick = openMediaPicker,
                 modifier = Modifier.testTag("audio_pick_file_button")
             ) {
                 Icon(
@@ -151,192 +150,178 @@ fun AudioStudioScreen(
             }
         }
 
-        LazyColumn(
-            modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            item {
-                Surface(
-                    onClick = { mediaPickerLauncher.launch(arrayOf("audio/*", "video/mp4")) },
-                    color = MaterialTheme.colorScheme.surface,
-                    shape = RoundedCornerShape(18.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    modifier = Modifier.fillMaxWidth()
+        state.errorMessage?.let { err ->
+            Surface(
+                color = MaterialTheme.colorScheme.errorContainer,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .testTag("audio_error_banner")
+            ) {
+                Row(
+                    modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        CoverThumbnail(
-                            cover = if (state.hasRealSource) state.cover else CoverRef(),
-                            contentDescription = state.sourceFileName,
-                            isAudioFallback = true,
-                            modifier = Modifier.size(50.dp).clip(RoundedCornerShape(12.dp))
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (state.hasRealSource) state.sourceFileName else stringResource(R.string.audio_pick_file_prompt),
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onBackground,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = if (state.sourceSpecLabel.isNotBlank()) state.sourceSpecLabel
-                                else stringResource(R.string.audio_pick_file_subtitle),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        if (state.isLoadingSource) {
-                            CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
-                        } else {
-                            Surface(color = NexoViolet, shape = RoundedCornerShape(8.dp)) {
-                                Text(
-                                    text = if (state.hasRealSource) state.sourceFileName.substringAfterLast('.', "AUDIO").uppercase() else "OPEN",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = Color.White,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AudioWaveformCanvas(
-                        peaks = state.waveformPeaks,
-                        startFraction = startFraction,
-                        endFraction = endFraction,
-                        playheadFraction = playheadFraction,
-                        modifier = Modifier.fillMaxWidth().height(110.dp)
+                    Icon(
+                        imageVector = Icons.Rounded.ErrorOutline,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.size(20.dp)
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(TimeFormatter.formatMmSsTenths(state.trimStartMs), style = MaterialTheme.typography.labelSmall, color = NexoTeal)
-                        IconButton(
-                            onClick = { onEvent(AudioStudioUiEvent.TogglePlayPause) },
-                            modifier = Modifier.testTag("audio_play_pause_button")
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape)
-                                    .background(if (state.hasRealSource) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.surfaceVariant),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                    contentDescription = stringResource(R.string.cd_play_pause),
-                                    tint = if (state.hasRealSource) MaterialTheme.colorScheme.onSecondary else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                        Text(TimeFormatter.formatMmSsTenths(state.trimEndMs), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
-                    }
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = stringResource(R.string.audio_selected_range, TimeFormatter.formatMmSsTenths(state.trimEndMs - state.trimStartMs)),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = err,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.weight(1f)
                     )
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(stringResource(R.string.audio_trim_start), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Slider(
-                                value = startFraction,
-                                onValueChange = { onEvent(AudioStudioUiEvent.UpdateTrimStartFraction(it)) },
-                                colors = SliderDefaults.colors(thumbColor = MaterialTheme.colorScheme.secondary, activeTrackColor = MaterialTheme.colorScheme.secondary)
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(stringResource(R.string.audio_trim_end), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Slider(
-                                value = endFraction,
-                                onValueChange = { onEvent(AudioStudioUiEvent.UpdateTrimEndFraction(it)) },
-                                colors = SliderDefaults.colors(thumbColor = NexoVioletBright, activeTrackColor = NexoViolet)
-                            )
-                        }
+                    IconButton(onClick = { onEvent(AudioStudioUiEvent.DismissError) }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = stringResource(R.string.action_close),
+                            tint = MaterialTheme.colorScheme.onErrorContainer
+                        )
                     }
                 }
             }
+        }
 
-            item {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    FadeCard(
-                        title = stringResource(R.string.audio_fade_in),
-                        durationSec = (state.fadeInMs / 1000L).toInt(),
-                        isFadeOut = false,
-                        onClick = { onEvent(AudioStudioUiEvent.CycleFadeIn) },
-                        modifier = Modifier.weight(1f).testTag("audio_fade_in_button")
-                    )
-                    FadeCard(
-                        title = stringResource(R.string.audio_fade_out),
-                        durationSec = (state.fadeOutMs / 1000L).toInt(),
-                        isFadeOut = true,
-                        onClick = { onEvent(AudioStudioUiEvent.CycleFadeOut) },
-                        modifier = Modifier.weight(1f).testTag("audio_fade_out_button")
+        if (!state.hasRealSource) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                if (state.isLoadingSource) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = stringResource(R.string.media_loading_info),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                } else {
+                    NexoEmptyStateCard(
+                        icon = Icons.Rounded.GraphicEq,
+                        title = stringResource(R.string.audio_empty_title),
+                        description = stringResource(R.string.audio_empty_body),
+                        actionLabel = stringResource(R.string.audio_pick_file),
+                        actionIcon = Icons.Rounded.AudioFile,
+                        actionTestTag = "audio_empty_pick_button",
+                        accentStart = NexoTealDeep,
+                        accentEnd = NexoTeal,
+                        onAction = openMediaPicker,
+                        modifier = Modifier.testTag("audio_empty_card")
                     )
                 }
             }
+        } else {
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                item { AudioSourceFileCard(state = state, onChangeMedia = openMediaPicker) }
 
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(stringResource(R.string.audio_output_format), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onBackground)
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AudioOutputFormat.entries.forEach { format ->
-                            val selected = format == state.outputFormat
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .minimumInteractiveComponentSize()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface)
-                                    .clickable { onEvent(AudioStudioUiEvent.SelectFormat(format)) }
-                                    .padding(vertical = 12.dp),
-                                contentAlignment = Alignment.Center
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AudioWaveformCanvas(
+                            peaks = state.waveformPeaks,
+                            startFraction = startFraction,
+                            endFraction = endFraction,
+                            playheadFraction = playheadFraction,
+                            modifier = Modifier.fillMaxWidth().height(110.dp)
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(TimeFormatter.formatMmSsTenths(state.trimStartMs), style = MaterialTheme.typography.labelSmall, color = NexoTeal)
+                            IconButton(
+                                onClick = { onEvent(AudioStudioUiEvent.TogglePlayPause) },
+                                modifier = Modifier.testTag("audio_play_pause_button")
                             ) {
-                                Text(format.label, style = MaterialTheme.typography.labelMedium, color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                    }
-                }
-            }
-
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(R.string.audio_cover_id3), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onBackground)
-                    Surface(
-                        onClick = { onEvent(AudioStudioUiEvent.SetId3DialogVisible(true)) },
-                        color = MaterialTheme.colorScheme.surface,
-                        shape = RoundedCornerShape(16.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                        modifier = Modifier.fillMaxWidth().testTag("audio_id3_card")
-                    ) {
-                        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier.size(54.dp).clip(RoundedCornerShape(12.dp)).clickable {
-                                    coverPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                Box(
+                                    modifier = Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondary),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                        contentDescription = stringResource(R.string.cd_play_pause),
+                                        tint = MaterialTheme.colorScheme.onSecondary
+                                    )
                                 }
-                            ) {
-                                CoverThumbnail(cover = state.cover, contentDescription = stringResource(R.string.cd_cover_thumbnail), modifier = Modifier.fillMaxSize())
                             }
-                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(TimeFormatter.formatMmSsTenths(state.trimEndMs), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                        }
+                        Text(
+                            text = stringResource(R.string.audio_selected_range, TimeFormatter.formatMmSsTenths(state.trimEndMs - state.trimStartMs)),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(state.trackTitle, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onBackground)
-                                Text("${state.trackArtist} • ${state.trackAlbum}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(stringResource(R.string.audio_trim_start), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Slider(
+                                    value = startFraction,
+                                    onValueChange = { onEvent(AudioStudioUiEvent.UpdateTrimStartFraction(it)) },
+                                    colors = SliderDefaults.colors(thumbColor = MaterialTheme.colorScheme.secondary, activeTrackColor = MaterialTheme.colorScheme.secondary)
+                                )
                             }
-                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = stringResource(R.string.action_edit), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(stringResource(R.string.audio_trim_end), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Slider(
+                                    value = endFraction,
+                                    onValueChange = { onEvent(AudioStudioUiEvent.UpdateTrimEndFraction(it)) },
+                                    colors = SliderDefaults.colors(thumbColor = NexoVioletBright, activeTrackColor = NexoViolet)
+                                )
+                            }
                         }
                     }
+                }
+
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            FadeCard(
+                                title = stringResource(R.string.audio_fade_in),
+                                durationSec = (state.fadeInMs / 1000L).toInt(),
+                                isFadeOut = false,
+                                onClick = { onEvent(AudioStudioUiEvent.CycleFadeIn) },
+                                modifier = Modifier.weight(1f).testTag("audio_fade_in_button")
+                            )
+                            FadeCard(
+                                title = stringResource(R.string.audio_fade_out),
+                                durationSec = (state.fadeOutMs / 1000L).toInt(),
+                                isFadeOut = true,
+                                onClick = { onEvent(AudioStudioUiEvent.CycleFadeOut) },
+                                modifier = Modifier.weight(1f).testTag("audio_fade_out_button")
+                            )
+                        }
+                        Text(
+                            text = stringResource(R.string.audio_fade_preview_note),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                item { AudioOutputFormatBadge(isMp3Source = isMp3Source) }
+
+                item {
+                    AudioId3CoverCard(
+                        state = state,
+                        onOpenId3Dialog = { onEvent(AudioStudioUiEvent.SetId3DialogVisible(true)) },
+                        onPickCover = {
+                            coverPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        }
+                    )
                 }
             }
         }
@@ -352,8 +337,9 @@ fun AudioStudioScreen(
                 Icon(Icons.Rounded.MusicNote, contentDescription = null, modifier = Modifier.size(20.dp))
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = if (state.hasRealSource) "${stringResource(R.string.audio_export_cta)} (${state.outputFormat.label})"
-                    else stringResource(R.string.audio_pick_file_first),
+                    text = if (state.hasRealSource) {
+                        "${stringResource(R.string.audio_export_cta)} (${if (isMp3Source) "MP3" else "M4A"})"
+                    } else stringResource(R.string.audio_pick_file_first),
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
                 )
             }

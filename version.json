@@ -7,28 +7,28 @@
     "betaPattern": "^v\\d+\\.\\d+\\.\\d+-beta\\.\\d+$",
     "stablePattern": "^v\\d+\\.\\d+\\.\\d+$"
   },
-  "maxIssuedVersionCode": 2,
+  "maxIssuedVersionCode": 3,
   "defaultChannel": "stable",
   "channels": {
     "stable": {
-      "versionName": "1.1.0",
-      "versionCode": 2,
+      "versionName": "1.2.0",
+      "versionCode": 3,
       "minSupportedVersionCode": 1,
       "status": "draft",
-      "releaseTag": "v1.1.0",
+      "releaseTag": "v1.2.0",
       "releaseDate": "2026-12-20",
       "markAsLatest": true,
-      "releaseNotes": "Thêm màn hình Cài đặt (giao diện Sáng/Tối/Hệ thống, đa ngôn ngữ Việt/Anh, chọn thư mục lưu đầu ra SAF), trình xem video & nghe MP3 thật, cắt/xuất MediaExtractor/MediaMuxer và phát lại kết quả ngay trong hàng đợi."
+      "releaseNotes": "Hoàn thiện đầy đủ Ghép nối Video & Âm thanh (lossless MediaExtractor/MediaMuxer + nối MP3), Nén dung lượng video (H.264/AVC MediaCodec phần cứng), xóa toàn bộ dữ liệu mẫu, bổ sung empty state Studio Bento, lưu bền vững Presets & Dự án gần đây, chỉnh mốc cắt tùy chỉnh, nhúng ảnh bìa ID3v2.3 APIC và hàng đợi xuất tuần tự có Hủy/Thử lại."
     },
     "beta": {
-      "versionName": "1.1.0-beta.1",
-      "versionCode": 2,
+      "versionName": "1.2.0-beta.1",
+      "versionCode": 3,
       "minSupportedVersionCode": 1,
       "status": "draft",
-      "releaseTag": "v1.1.0-beta.1",
+      "releaseTag": "v1.2.0-beta.1",
       "releaseDate": "2026-12-20",
       "markAsLatest": false,
-      "releaseNotes": "Bản thử nghiệm v1.1.0 bổ sung chọn thư mục lưu đầu ra trong Cài đặt, đa ngôn ngữ Việt/Anh và xử lý/phát media thật trên thiết bị."
+      "releaseNotes": "Bản thử nghiệm v1.2.0 bổ sung Ghép nối Media, Nén video phần cứng, empty state mới và loại bỏ toàn bộ dữ liệu mẫu."
     }
   },
   "history": []

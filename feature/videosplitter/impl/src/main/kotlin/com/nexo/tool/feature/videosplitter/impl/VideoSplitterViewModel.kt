@@ -31,17 +31,14 @@ class VideoSplitterViewModel(
     private val onJobsQueued: (List<ExportJob>) -> Unit = {}
 ) : ViewModel() {
 
-    private val initialCovers = mapOf(
-        1 to CoverRef(CoverSourceKind.SAMPLE_SUNSET),
-        2 to CoverRef(CoverSourceKind.SAMPLE_CAT),
-        3 to CoverRef(CoverSourceKind.SAMPLE_LAVENDER)
-    )
-
-    private val coverByIndex = mutableMapOf<Int, CoverRef>().apply { putAll(initialCovers) }
+    private val coverByIndex = mutableMapOf<Int, CoverRef>()
 
     private val _uiState = MutableStateFlow(
         VideoSplitterUiState(
-            sourceFileName = "sample_preview.mp4",
+            sourceFileName = "",
+            totalDurationMs = 0L,
+            segments = emptyList(),
+            customCutPointsMs = emptyList(),
             engineBackend = coreEngine.engineBackendName
         )
     )
@@ -49,10 +46,6 @@ class VideoSplitterViewModel(
 
     private val _effects = Channel<VideoSplitterEffect>(Channel.BUFFERED)
     val effects: Flow<VideoSplitterEffect> = _effects.receiveAsFlow()
-
-    init {
-        recomputePlan()
-    }
 
     fun onEvent(event: VideoSplitterUiEvent) {
         when (event) {
@@ -82,22 +75,23 @@ class VideoSplitterViewModel(
             }
             is VideoSplitterUiEvent.SelectMode -> {
                 _uiState.update { it.copy(splitMode = event.mode, errorMessage = null) }
-                recomputePlan()
+                if (_uiState.value.hasRealSource) recomputePlan()
             }
             is VideoSplitterUiEvent.AdjustOverlap -> {
                 _uiState.update { state ->
                     val maxOverlap = (state.segmentDurationMs / 2L).coerceAtLeast(1_000L)
                     state.copy(overlapMs = (state.overlapMs + event.deltaMs).coerceIn(0L, maxOverlap), errorMessage = null)
                 }
-                recomputePlan()
+                if (_uiState.value.hasRealSource) recomputePlan()
             }
             is VideoSplitterUiEvent.AdjustSegmentDuration -> {
                 _uiState.update { state ->
-                    val next = (state.segmentDurationMs + event.deltaMs).coerceIn(10_000L, state.totalDurationMs)
+                    val maxDur = if (state.totalDurationMs > 10_000L) state.totalDurationMs else 600_000L
+                    val next = (state.segmentDurationMs + event.deltaMs).coerceIn(10_000L, maxDur)
                     val safeOverlap = state.overlapMs.coerceAtMost((next / 2L).coerceAtLeast(0L))
                     state.copy(segmentDurationMs = next, overlapMs = safeOverlap, errorMessage = null)
                 }
-                recomputePlan()
+                if (_uiState.value.hasRealSource) recomputePlan()
             }
             is VideoSplitterUiEvent.AddCustomCutAt -> {
                 _uiState.update { state ->
@@ -128,7 +122,8 @@ class VideoSplitterViewModel(
             }
             is VideoSplitterUiEvent.ApplyPreset -> {
                 _uiState.update { state ->
-                    val safeDuration = event.segmentDurationMs.coerceIn(10_000L, state.totalDurationMs)
+                    val maxDur = if (state.totalDurationMs > 10_000L) state.totalDurationMs else 3_600_000L
+                    val safeDuration = event.segmentDurationMs.coerceIn(5_000L, maxDur)
                     val safeOverlap = event.overlapMs.coerceIn(0L, (safeDuration / 2L).coerceAtLeast(0L))
                     state.copy(
                         splitMode = SplitMode.UNIFORM,
@@ -137,7 +132,7 @@ class VideoSplitterViewModel(
                         errorMessage = null
                     )
                 }
-                recomputePlan()
+                if (_uiState.value.hasRealSource) recomputePlan()
                 viewModelScope.launch {
                     _effects.send(VideoSplitterEffect.ShowMessage("Preset applied"))
                 }

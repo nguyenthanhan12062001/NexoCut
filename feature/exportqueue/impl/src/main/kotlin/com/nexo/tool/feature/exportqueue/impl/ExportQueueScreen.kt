@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -20,14 +21,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.MovieCreation
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,6 +52,7 @@ import com.nexo.tool.core.model.ExportJobStatus
 import com.nexo.tool.core.model.ExportMediaType
 import com.nexo.tool.core.ui.R
 import com.nexo.tool.core.ui.components.CoverThumbnail
+import com.nexo.tool.core.ui.components.NexoEmptyStateCard
 import com.nexo.tool.core.ui.theme.NexoTeal
 import com.nexo.tool.core.ui.theme.NexoViolet
 import com.nexo.tool.core.ui.theme.StatusSuccess
@@ -58,6 +64,8 @@ import com.nexo.tool.feature.exportqueue.impl.components.OutputPreviewDialog
 fun ExportQueueScreen(
     state: ExportQueueUiState,
     onEvent: (ExportQueueUiEvent) -> Unit,
+    onOpenVideoSplitter: () -> Unit = {},
+    onOpenAudioStudio: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var previewJob by remember { mutableStateOf<ExportJob?>(null) }
@@ -79,38 +87,53 @@ fun ExportQueueScreen(
                 style = MaterialTheme.typography.headlineSmall,
                 color = MaterialTheme.colorScheme.onBackground
             )
-            IconButton(
-                onClick = { onEvent(ExportQueueUiEvent.ClearCompleted) },
-                modifier = Modifier.testTag("queue_clear_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.DeleteOutline,
-                    contentDescription = stringResource(R.string.action_clear_queue),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            if (state.jobs.isNotEmpty()) {
+                IconButton(
+                    onClick = { onEvent(ExportQueueUiEvent.ClearCompleted) },
+                    modifier = Modifier.testTag("queue_clear_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteOutline,
+                        contentDescription = stringResource(R.string.action_clear_queue),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
 
         if (state.jobs.isEmpty()) {
-            Box(
+            Column(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(32.dp),
-                contentAlignment = Alignment.Center
+                    .padding(horizontal = 20.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = stringResource(R.string.queue_empty_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onBackground
+                NexoEmptyStateCard(
+                    icon = Icons.Rounded.Layers,
+                    title = stringResource(R.string.queue_empty_title),
+                    description = stringResource(R.string.queue_empty_body),
+                    actionLabel = stringResource(R.string.queue_empty_cta_video),
+                    actionIcon = Icons.Rounded.MovieCreation,
+                    actionTestTag = "queue_empty_open_video",
+                    onAction = onOpenVideoSplitter
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                OutlinedButton(
+                    onClick = onOpenAudioStudio,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("queue_empty_open_audio")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.GraphicEq,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = stringResource(R.string.queue_empty_body),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(stringResource(R.string.queue_empty_cta_audio))
                 }
             }
         } else {
@@ -122,7 +145,8 @@ fun ExportQueueScreen(
                 items(state.jobs, key = { it.id }) { job ->
                     QueueJobCard(
                         job = job,
-                        onToggle = { onEvent(ExportQueueUiEvent.TogglePauseResume(job.id)) },
+                        onCancel = { onEvent(ExportQueueUiEvent.CancelJob(job.id)) },
+                        onRetry = { onEvent(ExportQueueUiEvent.RetryJob(job.id)) },
                         onPlayOutput = { previewJob = job }
                     )
                 }
@@ -168,10 +192,13 @@ fun ExportQueueScreen(
 @Composable
 private fun QueueJobCard(
     job: ExportJob,
-    onToggle: () -> Unit,
+    onCancel: () -> Unit,
+    onRetry: () -> Unit,
     onPlayOutput: () -> Unit
 ) {
-    val isVideo = job.mediaType == ExportMediaType.VIDEO_PART
+    val isVideo = job.mediaType == ExportMediaType.VIDEO_PART ||
+        job.mediaType == ExportMediaType.COMPRESS_VIDEO ||
+        (job.mediaType == ExportMediaType.MERGE_MEDIA && job.fileName.lowercase().endsWith(".mp4"))
     val accent = when {
         job.status == ExportJobStatus.FAILED -> MaterialTheme.colorScheme.error
         isVideo -> NexoViolet
@@ -273,24 +300,11 @@ private fun QueueJobCard(
                         }
                     }
                 }
-                job.status == ExportJobStatus.COMPLETED -> {
-                    Icon(
-                        imageVector = Icons.Rounded.CheckCircle,
-                        contentDescription = stringResource(R.string.queue_status_completed),
-                        tint = StatusSuccess,
-                        modifier = Modifier.padding(12.dp).size(22.dp)
-                    )
-                }
-                job.status == ExportJobStatus.FAILED -> {
-                    Icon(
-                        imageVector = Icons.Rounded.ErrorOutline,
-                        contentDescription = stringResource(R.string.queue_status_failed),
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(12.dp).size(22.dp)
-                    )
-                }
-                job.status != ExportJobStatus.CANCELLED -> {
-                    IconButton(onClick = onToggle) {
+                job.status == ExportJobStatus.RUNNING || job.status == ExportJobStatus.QUEUED -> {
+                    IconButton(
+                        onClick = onCancel,
+                        modifier = Modifier.testTag("queue_cancel_button")
+                    ) {
                         Box(
                             modifier = Modifier
                                 .size(34.dp)
@@ -299,9 +313,30 @@ private fun QueueJobCard(
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = if (job.status == ExportJobStatus.RUNNING) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = stringResource(R.string.cd_job_action),
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = stringResource(R.string.queue_cancel_job),
                                 tint = MaterialTheme.colorScheme.onBackground,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+                job.status == ExportJobStatus.FAILED || job.status == ExportJobStatus.CANCELLED -> {
+                    IconButton(
+                        onClick = onRetry,
+                        modifier = Modifier.testTag("queue_retry_button")
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.errorContainer),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = stringResource(R.string.queue_retry_job),
+                                tint = MaterialTheme.colorScheme.onErrorContainer,
                                 modifier = Modifier.size(18.dp)
                             )
                         }

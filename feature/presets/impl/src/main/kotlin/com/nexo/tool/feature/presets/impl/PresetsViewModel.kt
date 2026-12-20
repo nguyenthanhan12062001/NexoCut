@@ -1,10 +1,10 @@
 package com.nexo.tool.feature.presets.impl
 
 import androidx.lifecycle.ViewModel
-import com.nexo.tool.core.model.AudioOutputFormat
 import com.nexo.tool.core.model.PresetCategory
 import com.nexo.tool.core.model.PresetIconKind
 import com.nexo.tool.core.model.ToolPreset
+import com.nexo.tool.feature.presets.api.PresetsRepository
 import com.nexo.tool.feature.presets.api.PresetsUiEvent
 import com.nexo.tool.feature.presets.api.PresetsUiState
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -12,65 +12,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
-class PresetsViewModel : ViewModel() {
+class PresetsViewModel(
+    private val repository: PresetsRepository? = null
+) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
-        PresetsUiState(
-            presets = listOf(
-                ToolPreset(
-                    id = "p_short_60",
-                    title = "Video ngắn 60s • Gối đầu 3s",
-                    subtitle = "Cắt 1 phút, thêm 3s đoạn trước",
-                    category = PresetCategory.VIDEO,
-                    iconKind = PresetIconKind.VERTICAL_CLIP,
-                    segmentDurationMs = 60_000L,
-                    overlapMs = 3_000L
-                ),
-                ToolPreset(
-                    id = "p_hd_1080",
-                    title = "Full HD 1080p",
-                    subtitle = "Chất lượng cao, 60fps • Gối đầu 2s",
-                    category = PresetCategory.VIDEO,
-                    iconKind = PresetIconKind.LANDSCAPE_HD,
-                    segmentDurationMs = 120_000L,
-                    overlapMs = 2_000L
-                ),
-                ToolPreset(
-                    id = "p_reel_30",
-                    title = "Clip dọc 30s",
-                    subtitle = "9:16, 30s • Gối đầu 1s",
-                    category = PresetCategory.VIDEO,
-                    iconKind = PresetIconKind.SHORT_REEL,
-                    segmentDurationMs = 30_000L,
-                    overlapMs = 1_000L
-                ),
-                ToolPreset(
-                    id = "p_bal_720",
-                    title = "MP4 720p",
-                    subtitle = "Cân bằng chất lượng • Không gối đầu",
-                    category = PresetCategory.VIDEO,
-                    iconKind = PresetIconKind.BALANCED_VIDEO,
-                    segmentDurationMs = 90_000L,
-                    overlapMs = 0L
-                ),
-                ToolPreset(
-                    id = "p_mp3_320",
-                    title = "MP3 320kbps Studio",
-                    subtitle = "Âm thanh chất lượng tối đa, thẻ ID3",
-                    category = PresetCategory.AUDIO,
-                    iconKind = PresetIconKind.AUDIO_STUDIO,
-                    audioFormat = AudioOutputFormat.MP3_320
-                ),
-                ToolPreset(
-                    id = "p_mp3_192",
-                    title = "Podcast 192kbps",
-                    subtitle = "Gọn nhẹ, rõ giọng nói",
-                    category = PresetCategory.AUDIO,
-                    iconKind = PresetIconKind.AUDIO_STUDIO,
-                    audioFormat = AudioOutputFormat.MP3_192
-                )
-            )
-        )
+        PresetsUiState(presets = repository?.readPresets().orEmpty())
     )
     val uiState: StateFlow<PresetsUiState> = _uiState.asStateFlow()
 
@@ -90,9 +37,9 @@ class PresetsViewModel : ViewModel() {
                     title = safeTitle,
                     subtitle = event.subtitle.trim().ifEmpty {
                         if (event.category == PresetCategory.VIDEO) {
-                            "Cắt ${event.segmentDurationSeconds}s • Gối đầu ${event.overlapSeconds}s"
+                            "${event.segmentDurationSeconds.coerceIn(5, 3600)}s • ${event.overlapSeconds.coerceIn(0, 30)}s overlap"
                         } else {
-                            "Định dạng ${event.audioFormat.label}"
+                            event.audioFormat.label
                         }
                     },
                     category = event.category,
@@ -102,7 +49,7 @@ class PresetsViewModel : ViewModel() {
                         PresetIconKind.AUDIO_STUDIO
                     },
                     segmentDurationMs = if (event.category == PresetCategory.VIDEO) {
-                        event.segmentDurationSeconds.coerceIn(10, 3600) * 1000L
+                        event.segmentDurationSeconds.coerceIn(5, 3600) * 1000L
                     } else {
                         null
                     },
@@ -113,18 +60,20 @@ class PresetsViewModel : ViewModel() {
                     },
                     audioFormat = if (event.category == PresetCategory.AUDIO) event.audioFormat else null
                 )
+                val nextPresets = listOf(preset) + _uiState.value.presets
+                repository?.savePresets(nextPresets)
                 _uiState.update { state ->
                     state.copy(
                         selectedCategory = event.category,
-                        presets = listOf(preset) + state.presets,
+                        presets = nextPresets,
                         showCreateDialog = false
                     )
                 }
             }
             is PresetsUiEvent.DeletePreset -> {
-                _uiState.update { state ->
-                    state.copy(presets = state.presets.filterNot { it.id == event.presetId })
-                }
+                val nextPresets = _uiState.value.presets.filterNot { it.id == event.presetId }
+                repository?.savePresets(nextPresets)
+                _uiState.update { it.copy(presets = nextPresets) }
             }
         }
     }

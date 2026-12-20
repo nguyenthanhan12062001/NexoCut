@@ -36,10 +36,13 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.nexo.tool.core.ui.R
 import com.nexo.tool.core.ui.theme.NexoTeal
 import com.nexo.tool.core.ui.theme.NexoViolet
 import com.nexo.tool.core.ui.theme.NexoVioletBright
+import com.nexo.tool.core.ui.theme.StatusSuccess
 import com.nexo.tool.feature.settings.api.SettingsUiState
 
 @Composable
@@ -145,6 +148,49 @@ internal fun SettingsAboutCard(
             label = stringResource(R.string.settings_tech_label),
             value = stringResource(R.string.settings_tech_value)
         )
+
+        val cppActive = state.isNativeCppActive
+        val dotColor = if (cppActive) StatusSuccess else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+        val statusText = stringResource(
+            if (cppActive) R.string.settings_cpp_status_active
+            else R.string.settings_cpp_status_inactive
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("settings_cpp_status_row"),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = stringResource(R.string.settings_cpp_status_label),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
+            )
+            Box(
+                modifier = Modifier
+                    .size(16.dp)
+                    .clip(CircleShape)
+                    .background(dotColor.copy(alpha = 0.22f))
+                    .semantics { contentDescription = statusText }
+                    .testTag("settings_cpp_status_dot"),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(dotColor)
+                )
+            }
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = statusText,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = if (cppActive) StatusSuccess else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("settings_cpp_status_value")
+            )
+        }
 
         Row(
             verticalAlignment = Alignment.CenterVertically,

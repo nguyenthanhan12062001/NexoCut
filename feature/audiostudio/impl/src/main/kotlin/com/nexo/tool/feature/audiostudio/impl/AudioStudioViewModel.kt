@@ -32,18 +32,24 @@ class AudioStudioViewModel(
 
     private val fadeStepsMs = listOf(0L, 1_000L, 2_000L, 3_000L, 5_000L)
 
-    private val _uiState = MutableStateFlow(AudioStudioUiState(sourceFileName = "sample_audio.mp3"))
+    private val _uiState = MutableStateFlow(
+        AudioStudioUiState(
+            sourceFileName = "",
+            sourceSpecLabel = "",
+            totalDurationMs = 0L,
+            trimStartMs = 0L,
+            trimEndMs = 0L,
+            waveformPeaks = emptyList(),
+            trackTitle = "",
+            trackArtist = "",
+            trackAlbum = "",
+            cover = CoverRef()
+        )
+    )
     val uiState: StateFlow<AudioStudioUiState> = _uiState.asStateFlow()
 
     private val _effects = Channel<AudioStudioEffect>(Channel.BUFFERED)
     val effects: Flow<AudioStudioEffect> = _effects.receiveAsFlow()
-
-    init {
-        viewModelScope.launch(dispatchers.default) {
-            val peaks = mediaRepository.loadWaveformPeaks(_uiState.value.sourceFileName, buckets = 58)
-            _uiState.update { it.copy(waveformPeaks = peaks) }
-        }
-    }
 
     fun computeLiveFadeGain(positionMs: Long): Float {
         val s = _uiState.value
@@ -115,15 +121,20 @@ class AudioStudioViewModel(
                     state.copy(fadeOutMs = fadeStepsMs[(idx + 1) % fadeStepsMs.size])
                 }
             }
-            is AudioStudioUiEvent.SelectFormat -> _uiState.update { it.copy(outputFormat = event.format) }
+            is AudioStudioUiEvent.SelectFormat -> {
+                _uiState.update { it.copy(outputFormat = event.format) }
+                viewModelScope.launch {
+                    _effects.send(AudioStudioEffect.ShowMessage("Audio preset: ${event.format.label}"))
+                }
+            }
             is AudioStudioUiEvent.UpdateCover -> _uiState.update { it.copy(cover = event.cover) }
             is AudioStudioUiEvent.SetId3DialogVisible -> _uiState.update { it.copy(showId3Dialog = event.visible) }
             is AudioStudioUiEvent.SaveId3Metadata -> {
                 _uiState.update {
                     it.copy(
                         trackTitle = event.title.trim().ifEmpty { it.trackTitle },
-                        trackArtist = event.artist.trim().ifEmpty { it.trackArtist },
-                        trackAlbum = event.album.trim().ifEmpty { it.trackAlbum },
+                        trackArtist = event.artist.trim(),
+                        trackAlbum = event.album.trim(),
                         showId3Dialog = false
                     )
                 }
@@ -179,7 +190,7 @@ class AudioStudioViewModel(
                     val coverRef = if (embeddedCoverUri != null) {
                         CoverRef(CoverSourceKind.URI, embeddedCoverUri)
                     } else {
-                        _uiState.value.cover
+                        CoverRef()
                     }
 
                     val safeDuration = info.durationMs.coerceAtLeast(1_000L)
@@ -195,13 +206,12 @@ class AudioStudioViewModel(
                             isPlaying = false,
                             isLoadingSource = false,
                             trackTitle = info.title ?: info.displayName.substringBeforeLast('.'),
-                            trackArtist = info.artist ?: it.trackArtist,
-                            trackAlbum = info.album ?: it.trackAlbum,
+                            trackArtist = info.artist.orEmpty(),
+                            trackAlbum = info.album ?: "NexoCut",
                             cover = coverRef,
                             errorMessage = null
                         )
                     }
-                    // Decode real waveform peaks in background
                     val peaks = mediaRepository.loadWaveformPeaks(
                         sourceFileName = info.displayName,
                         buckets = 58,

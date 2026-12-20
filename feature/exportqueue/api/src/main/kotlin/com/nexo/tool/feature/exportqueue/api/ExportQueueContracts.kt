@@ -12,6 +12,7 @@ data class ExportQueueUiState(
 
 sealed interface ExportQueueUiEvent {
     data class TogglePauseResume(val jobId: String) : ExportQueueUiEvent
+    data class RetryJob(val jobId: String) : ExportQueueUiEvent
     data class CancelJob(val jobId: String) : ExportQueueUiEvent
     data object ClearCompleted : ExportQueueUiEvent
     data class EnqueueJobs(val newJobs: List<ExportJob>) : ExportQueueUiEvent

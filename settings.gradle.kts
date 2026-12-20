@@ -42,5 +42,9 @@ include(
   ":feature:presets:api",
   ":feature:presets:impl",
   ":feature:settings:api",
-  ":feature:settings:impl"
+  ":feature:settings:impl",
+  ":feature:merge:api",
+  ":feature:merge:impl",
+  ":feature:compress:api",
+  ":feature:compress:impl"
 )

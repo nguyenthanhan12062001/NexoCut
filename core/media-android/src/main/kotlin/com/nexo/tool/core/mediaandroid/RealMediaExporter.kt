@@ -166,7 +166,7 @@ object RealMediaExporter {
         result
     }
 
-    private fun copyFileToSafTree(
+    internal fun copyFileToSafTree(
         context: Context,
         sourceFile: File,
         treeUri: Uri,
@@ -268,8 +268,14 @@ object RealMediaExporter {
             .coerceIn(sliceStart, raw.size)
 
         onProgress(65)
-        val id3Tag = coreEngine.buildId3v23Tag(plan.id3.title, plan.id3.artist, plan.id3.album)
-            .getOrDefault(ByteArray(0))
+        val coverArt = Id3CoverEmbedder.loadCoverArt(context, plan.id3.cover.uriString)
+        val id3Tag = coreEngine.buildId3v23Tag(
+            title = plan.id3.title,
+            artist = plan.id3.artist,
+            album = plan.id3.album,
+            coverMimeType = coverArt?.mimeType ?: "image/jpeg",
+            coverBytes = coverArt?.bytes ?: ByteArray(0)
+        ).getOrDefault(ByteArray(0))
 
         outFile.outputStream().use { out ->
             if (id3Tag.isNotEmpty()) out.write(id3Tag)
@@ -278,7 +284,7 @@ object RealMediaExporter {
         return outFile
     }
 
-    private fun findId3v2EndOffset(bytes: ByteArray): Int {
+    internal fun findId3v2EndOffset(bytes: ByteArray): Int {
         if (bytes.size >= 10 &&
             bytes[0] == 'I'.code.toByte() &&
             bytes[1] == 'D'.code.toByte() &&

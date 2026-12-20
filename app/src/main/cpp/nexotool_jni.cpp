@@ -149,4 +149,53 @@ Java_com_nexo_tool_core_nativeengine_JniNativeBridge_nativeBuildId3v23Tag(
     return out;
 }
 
+JNIEXPORT jobjectArray JNICALL
+Java_com_nexo_tool_core_nativeengine_JniNativeBridge_nativeBuildSegmentArtifactNames(
+    JNIEnv* env,
+    jobject /*thiz*/,
+    jstring baseName,
+    jint partIndex,
+    jstring mediaExtension,
+    jstring coverExtension
+) {
+    auto toStdString = [env](jstring str) -> std::string {
+        if (str == nullptr) return "";
+        const char* chars = env->GetStringUTFChars(str, nullptr);
+        if (chars == nullptr) return "";
+        std::string copy(chars);
+        env->ReleaseStringUTFChars(str, chars);
+        return copy;
+    };
+
+    const auto pair = nexotool::BuildSegmentArtifactNames(
+        toStdString(baseName),
+        static_cast<int32_t>(partIndex),
+        toStdString(mediaExtension),
+        toStdString(coverExtension)
+    );
+
+    jclass stringClass = env->FindClass("java/lang/String");
+    if (stringClass == nullptr) return nullptr;
+    jobjectArray result = env->NewObjectArray(2, stringClass, nullptr);
+    if (result == nullptr) return nullptr;
+    env->SetObjectArrayElement(result, 0, env->NewStringUTF(pair.mediaFileName.c_str()));
+    env->SetObjectArrayElement(result, 1, env->NewStringUTF(pair.coverFileName.c_str()));
+    return result;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_nexo_tool_core_nativeengine_JniNativeBridge_nativeCanTransitionJobState(
+    JNIEnv* /*env*/,
+    jobject /*thiz*/,
+    jint fromOrdinal,
+    jint toOrdinal
+) {
+    if (fromOrdinal < 0 || fromOrdinal > 5 || toOrdinal < 0 || toOrdinal > 5) {
+        return JNI_FALSE;
+    }
+    const auto fromState = static_cast<nexotool::BatchJobState>(fromOrdinal);
+    const auto toState = static_cast<nexotool::BatchJobState>(toOrdinal);
+    return nexotool::CanTransitionJobState(fromState, toState) ? JNI_TRUE : JNI_FALSE;
+}
+
 }  // extern "C"

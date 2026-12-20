@@ -37,6 +37,11 @@ android {
     versionName = resolvedAppVersion["versionName"].toString()
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    externalNativeBuild {
+      cmake {
+        cppFlags += "-std=c++17"
+      }
+    }
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
@@ -80,6 +85,12 @@ android {
     compose = true
     buildConfig = true
   }
+  externalNativeBuild {
+    cmake {
+      path = file("src/main/cpp/CMakeLists.txt")
+      version = "3.22.1"
+    }
+  }
   testOptions { unitTests { isIncludeAndroidResources = true } }
   dependenciesInfo {
     includeInApk = false
@@ -117,6 +128,10 @@ dependencies {
   implementation(project(":feature:presets:impl"))
   implementation(project(":feature:settings:api"))
   implementation(project(":feature:settings:impl"))
+  implementation(project(":feature:merge:api"))
+  implementation(project(":feature:merge:impl"))
+  implementation(project(":feature:compress:api"))
+  implementation(project(":feature:compress:impl"))
 
   implementation(platform(libs.androidx.compose.bom))
   implementation(platform(libs.firebase.bom))

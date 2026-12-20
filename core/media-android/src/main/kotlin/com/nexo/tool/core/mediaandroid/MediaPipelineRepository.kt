@@ -9,6 +9,9 @@ import com.nexo.tool.core.model.ExportJob
 import com.nexo.tool.core.model.ExportJobStatus
 import com.nexo.tool.core.model.ExportMediaType
 import com.nexo.tool.core.model.MediaSourceInfo
+import com.nexo.tool.core.model.MergeMediaKind
+import com.nexo.tool.core.model.MergePlan
+import com.nexo.tool.core.model.VideoCompressPlan
 import com.nexo.tool.core.model.VideoSegment
 import com.nexo.tool.core.nativeengine.NexoCoreEngine
 import kotlinx.coroutines.channels.awaitClose
@@ -38,6 +41,8 @@ interface MediaPipelineRepository {
         sourceUriString: String? = null
     ): List<ExportJob>
     suspend fun buildAudioExportJob(plan: AudioTrimPlan): ExportJob
+    suspend fun buildMergeJob(plan: MergePlan): ExportJob
+    suspend fun buildCompressJob(plan: VideoCompressPlan): ExportJob
     fun processJobProgress(job: ExportJob): Flow<ExportJob>
 }
 
@@ -80,14 +85,7 @@ class DefaultMediaPipelineRepository(
                 ?.takeIf { it.isNotEmpty() }
                 ?.let { return@withContext it }
         }
-        // Fallback procedural envelope only when no real file is picked yet
-        val seed = sourceFileName.hashCode().toLong()
-        List(buckets.coerceAtLeast(16)) { index ->
-            val phase = (index * 0.43) + ((seed and 0xFF) * 0.01)
-            val envelope = 0.25f + 0.72f * kotlin.math.abs(kotlin.math.sin(phase)).toFloat()
-            val harmonic = 0.15f * kotlin.math.cos(index * 1.17).toFloat()
-            (envelope + harmonic).coerceIn(0.14f, 1.0f)
-        }
+        emptyList()
     }
 
     override suspend fun buildVideoBatchJobs(
@@ -116,9 +114,7 @@ class DefaultMediaPipelineRepository(
         withContext(dispatchers.default) {
             val ext = plan.outputFormat.extension
             val stem = plan.sourceFileName.substringBeforeLast('.').ifBlank { "audio_edit" }
-            val safeId3 = plan.id3.copy(
-                cover = if (plan.id3.cover.hasImage) plan.id3.cover else CoverRef(CoverSourceKind.SAMPLE_CAT)
-            )
+            val safeId3 = plan.id3
             ExportJob(
                 id = "aud_${stem}_${System.nanoTime()}",
                 fileName = "${stem}_export.$ext",
@@ -131,6 +127,44 @@ class DefaultMediaPipelineRepository(
                 exportStartMs = plan.trimStartMs,
                 exportEndMs = plan.trimEndMs,
                 audioTrimPlan = plan.copy(id3 = safeId3)
+            )
+        }
+
+    override suspend fun buildMergeJob(plan: MergePlan): ExportJob =
+        withContext(dispatchers.default) {
+            val isAudio = plan.mediaKind == MergeMediaKind.AUDIO
+            val allMp3 = isAudio && plan.items.all {
+                it.mimeType.lowercase().contains("mpeg") || it.displayName.lowercase().endsWith(".mp3")
+            }
+            val ext = when {
+                allMp3 -> "mp3"
+                isAudio -> "m4a"
+                else -> "mp4"
+            }
+            val stem = plan.outputBaseName.trim().ifBlank { if (isAudio) "merged_audio" else "merged_video" }
+            ExportJob(
+                id = "mrg_${stem}_${System.nanoTime()}",
+                fileName = "$stem.$ext",
+                mediaType = ExportMediaType.MERGE_MEDIA,
+                status = ExportJobStatus.QUEUED,
+                progressPercent = 0,
+                cover = plan.items.firstOrNull()?.cover ?: CoverRef(),
+                sourceUriString = plan.items.firstOrNull()?.uriString,
+                mergePlan = plan
+            )
+        }
+
+    override suspend fun buildCompressJob(plan: VideoCompressPlan): ExportJob =
+        withContext(dispatchers.default) {
+            val stem = plan.outputBaseName.trim().ifBlank { "compressed_video" }
+            ExportJob(
+                id = "cmp_${stem}_${System.nanoTime()}",
+                fileName = "$stem.mp4",
+                mediaType = ExportMediaType.COMPRESS_VIDEO,
+                status = ExportJobStatus.QUEUED,
+                progressPercent = 0,
+                sourceUriString = plan.sourceUriString,
+                compressPlan = plan
             )
         }
 
@@ -162,6 +196,26 @@ class DefaultMediaPipelineRepository(
                             Result.failure(IllegalStateException("Missing audio trim plan"))
                         } else {
                             RealMediaExporter.exportAudioTrack(ctx, coreEngine, job, plan, customTreeUri) { pct ->
+                                trySend(job.copy(status = ExportJobStatus.RUNNING, progressPercent = pct))
+                            }
+                        }
+                    }
+                    ExportMediaType.MERGE_MEDIA -> {
+                        val plan = job.mergePlan
+                        if (plan == null) {
+                            Result.failure(IllegalStateException("Missing merge plan"))
+                        } else {
+                            RealMediaMerger.mergeMedia(ctx, job, plan, customTreeUri) { pct ->
+                                trySend(job.copy(status = ExportJobStatus.RUNNING, progressPercent = pct))
+                            }
+                        }
+                    }
+                    ExportMediaType.COMPRESS_VIDEO -> {
+                        val plan = job.compressPlan
+                        if (plan == null) {
+                            Result.failure(IllegalStateException("Missing video compress plan"))
+                        } else {
+                            RealVideoCompressor.compressVideo(ctx, job, plan, customTreeUri) { pct ->
                                 trySend(job.copy(status = ExportJobStatus.RUNNING, progressPercent = pct))
                             }
                         }

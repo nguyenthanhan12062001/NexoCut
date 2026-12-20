@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Output
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.Button
@@ -31,6 +32,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -51,6 +53,7 @@ import com.nexo.tool.core.ui.R
 import com.nexo.tool.core.ui.theme.NexoViolet
 import com.nexo.tool.feature.videosplitter.api.VideoSplitterUiEvent
 import com.nexo.tool.feature.videosplitter.api.VideoSplitterUiState
+import com.nexo.tool.feature.videosplitter.impl.components.CustomCutEditorDialog
 import com.nexo.tool.feature.videosplitter.impl.components.OverlapTimelineStrip
 import com.nexo.tool.feature.videosplitter.impl.components.SegmentCard
 import com.nexo.tool.feature.videosplitter.impl.components.SplitControlsSection
@@ -76,6 +79,7 @@ fun VideoSplitterScreen(
     }
 
     var pendingCoverSegmentIndex by remember { mutableIntStateOf(-1) }
+    var cutDialogInitialSeconds by remember { mutableIntStateOf(-1) }
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
@@ -190,12 +194,14 @@ fun VideoSplitterScreen(
                     }
                 }
             }
-            item {
-                OverlapTimelineStrip(
-                    totalDurationMs = state.totalDurationMs,
-                    overlapMs = state.overlapMs,
-                    segments = state.segments
-                )
+            if (state.hasRealSource && state.segments.isNotEmpty()) {
+                item {
+                    OverlapTimelineStrip(
+                        totalDurationMs = state.totalDurationMs,
+                        overlapMs = state.overlapMs,
+                        segments = state.segments
+                    )
+                }
             }
             item { SplitControlsSection(state = state, onEvent = onEvent) }
             if (state.splitMode == SplitMode.UNIFORM) {
@@ -206,6 +212,28 @@ fun VideoSplitterScreen(
                         onDecrease = { onEvent(VideoSplitterUiEvent.AdjustSegmentDuration(-15_000L)) },
                         onIncrease = { onEvent(VideoSplitterUiEvent.AdjustSegmentDuration(15_000L)) }
                     )
+                }
+            } else if (state.hasRealSource) {
+                item {
+                    OutlinedButton(
+                        onClick = {
+                            val maxSec = (state.totalDurationMs / 1_000L).toInt().coerceAtLeast(2) - 1
+                            cutDialogInitialSeconds = (state.playheadMs / 1_000L).toInt().coerceIn(1, maxSec.coerceAtLeast(1))
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("splitter_edit_custom_cuts_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(text = stringResource(R.string.splitter_custom_cut_dialog_title))
+                    }
                 }
             }
             state.errorMessage?.let { err ->
@@ -235,7 +263,7 @@ fun VideoSplitterScreen(
                         )
                     },
                     onEdit = {
-                        onEvent(VideoSplitterUiEvent.AddCustomCutAt((segment.coreStartMs + segment.coreEndMs) / 2L))
+                        cutDialogInitialSeconds = ((segment.coreStartMs + segment.coreEndMs) / 2_000L).toInt().coerceAtLeast(1)
                     }
                 )
             }
@@ -272,5 +300,16 @@ fun VideoSplitterScreen(
                 )
             }
         }
+    }
+
+    if (cutDialogInitialSeconds > 0 && state.hasRealSource) {
+        CustomCutEditorDialog(
+            initialSeconds = cutDialogInitialSeconds,
+            maxDurationMs = state.totalDurationMs,
+            customCutPointsMs = state.customCutPointsMs,
+            onAddCut = { onEvent(VideoSplitterUiEvent.AddCustomCutAt(it)) },
+            onRemoveCut = { onEvent(VideoSplitterUiEvent.RemoveCustomCut(it)) },
+            onDismiss = { cutDialogInitialSeconds = -1 }
+        )
     }
 }

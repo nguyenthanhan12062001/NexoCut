@@ -2,7 +2,6 @@ package com.nexo.tool.feature.videosplitter.impl.components
 
 import android.net.Uri
 import android.widget.VideoView
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -24,8 +23,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.VideoLibrary
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -46,13 +43,15 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.nexo.tool.core.common.TimeFormatter
+import com.nexo.tool.core.model.CoverSourceKind
 import com.nexo.tool.core.model.VideoSegment
 import com.nexo.tool.core.ui.R
+import com.nexo.tool.core.ui.components.CoverThumbnail
+import com.nexo.tool.core.ui.components.NexoEmptyStateCard
 import com.nexo.tool.core.ui.theme.NexoViolet
 import com.nexo.tool.core.ui.theme.NexoVioletBright
 import com.nexo.tool.core.ui.theme.NexoVioletDeep
@@ -71,44 +70,27 @@ internal fun VideoPreviewCard(
     onPickVideo: () -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(16f / 9f)
-                .clip(RoundedCornerShape(20.dp))
-                .background(Color.Black)
-                .clickable(enabled = sourceUriString != null, onClick = onTogglePlay)
-        ) {
-            if (sourceUriString.isNullOrBlank()) {
-                Image(
-                    painter = painterResource(id = R.drawable.sample_video_sunset),
-                    contentDescription = stringResource(R.string.cd_video_preview),
-                    contentScale = ContentScale.Crop,
-                    alpha = 0.5f,
-                    modifier = Modifier.fillMaxSize()
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.4f))
-                )
-                Button(
-                    onClick = onPickVideo,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = NexoViolet),
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .testTag("splitter_pick_video_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.VideoLibrary,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(stringResource(R.string.splitter_pick_video))
-                }
-            } else {
+        if (sourceUriString.isNullOrBlank()) {
+            NexoEmptyStateCard(
+                icon = Icons.Rounded.VideoLibrary,
+                title = stringResource(R.string.splitter_empty_title),
+                description = stringResource(R.string.splitter_empty_body),
+                actionLabel = stringResource(R.string.splitter_pick_video),
+                actionIcon = Icons.Rounded.VideoLibrary,
+                actionTestTag = "splitter_pick_video_button",
+                accentStart = NexoViolet,
+                accentEnd = NexoVioletBright,
+                onAction = onPickVideo
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Color.Black)
+                    .clickable(onClick = onTogglePlay)
+            ) {
                 var videoViewRef by remember { mutableStateOf<VideoView?>(null) }
                 var isPrepared by remember(sourceUriString) { mutableStateOf(false) }
 
@@ -265,13 +247,13 @@ internal fun OverlapTimelineStrip(
                             else NexoViolet.copy(alpha = 0.45f)
                         )
                 ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.sample_video_sunset),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        alpha = 0.55f,
-                        modifier = Modifier.fillMaxSize()
-                    )
+                    if (seg.cover.kind == CoverSourceKind.URI && !seg.cover.uriString.isNullOrBlank()) {
+                        CoverThumbnail(
+                            cover = seg.cover,
+                            contentDescription = "",
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                     if (seg.appliedOverlapMs > 0L) {
                         Box(
                             modifier = Modifier

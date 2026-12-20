@@ -1,7 +1,5 @@
 package com.nexo.tool.feature.studio.impl
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
@@ -10,7 +8,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -18,21 +15,22 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.CallMerge
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Compress
-import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.FolderSpecial
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Merge
+import androidx.compose.material.icons.rounded.MovieCreation
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -49,14 +47,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.Image
 import com.nexo.tool.core.ui.R
+import com.nexo.tool.core.ui.components.NexoEmptyStateCard
 import com.nexo.tool.core.ui.theme.NexoBlueAccent
-import com.nexo.tool.core.ui.theme.NexoBlueDeep
 import com.nexo.tool.core.ui.theme.NexoTeal
 import com.nexo.tool.core.ui.theme.NexoTealDeep
-import com.nexo.tool.core.ui.theme.NexoViolet
 import com.nexo.tool.core.ui.theme.NexoVioletBright
-import com.nexo.tool.core.ui.theme.NexoVioletDeep
+import com.nexo.tool.core.ui.theme.StatusWarning
 import com.nexo.tool.feature.studio.api.StudioUiEvent
 import com.nexo.tool.feature.studio.api.StudioUiState
 import com.nexo.tool.feature.studio.impl.components.CompactToolTile
@@ -68,21 +66,21 @@ import com.nexo.tool.feature.studio.impl.components.RecentProjectRow
 fun StudioScreen(
     state: StudioUiState,
     onEvent: (StudioUiEvent) -> Unit,
-    onShowComingSoon: (String) -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val query = state.searchQuery.trim().lowercase()
-    val showSplit = query.isEmpty() || "chia video ảnh bìa gối đầu".contains(query)
-    val showMp4ToMp3 = query.isEmpty() || "mp4 to mp3 tách nhạc".contains(query)
-    val showAudioEdit = query.isEmpty() || "cắt sửa mp3 âm thanh".contains(query)
-    val showMerge = query.isEmpty() || "ghép nối video âm thanh".contains(query)
-    val showCompress = query.isEmpty() || "nén dung lượng giảm kích thước".contains(query)
+    val showSplit = query.isEmpty() || "chia video split video ảnh bìa cover gối đầu overlap cut".contains(query)
+    val showMp4ToMp3 = query.isEmpty() || "mp4 to mp3 tách nhạc extract audio video to audio".contains(query)
+    val showAudioEdit = query.isEmpty() || "cắt sửa mp3 trim edit audio waveform fade id3".contains(query)
+    val showMerge = query.isEmpty() || "ghép nối merge join combine concat video audio".contains(query)
+    val showCompress = query.isEmpty() || "nén dung lượng compress shrink reduce size bitrate".contains(query)
     val filteredRecent = if (query.isEmpty()) {
         state.recentProjects
     } else {
         state.recentProjects.filter { it.fileName.lowercase().contains(query) }
     }
+    val hasAnyToolMatch = showSplit || showMp4ToMp3 || showAudioEdit || showMerge || showCompress
 
     LazyColumn(
         modifier = modifier
@@ -132,82 +130,48 @@ fun StudioScreen(
         }
 
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedTextField(
-                    value = state.searchQuery,
-                    onValueChange = { onEvent(StudioUiEvent.SearchChanged(it)) },
-                    placeholder = {
-                        Text(
-                            text = stringResource(R.string.studio_search_placeholder),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    },
-                    trailingIcon = if (state.searchQuery.isNotEmpty()) {
-                        {
-                            IconButton(onClick = { onEvent(StudioUiEvent.SearchChanged("")) }) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = stringResource(R.string.action_clear_search),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+            OutlinedTextField(
+                value = state.searchQuery,
+                onValueChange = { onEvent(StudioUiEvent.SearchChanged(it)) },
+                placeholder = {
+                    Text(
+                        text = stringResource(R.string.studio_search_placeholder),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                },
+                trailingIcon = if (state.searchQuery.isNotEmpty()) {
+                    {
+                        IconButton(onClick = { onEvent(StudioUiEvent.SearchChanged("")) }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = stringResource(R.string.action_clear_search),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
-                    } else null,
-                    singleLine = true,
-                    shape = RoundedCornerShape(24.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outline
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("studio_search_input")
-                )
-                val recentMsg = stringResource(R.string.studio_coming_soon_recent)
-                Surface(
-                    onClick = { onShowComingSoon(recentMsg) },
-                    shape = RoundedCornerShape(24.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    modifier = Modifier
-                        .heightIn(min = 52.dp)
-                        .testTag("studio_recent_files_button")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.FolderOpen,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = stringResource(R.string.studio_recent_files),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
                     }
-                }
-            }
+                } else null,
+                singleLine = true,
+                shape = RoundedCornerShape(24.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("studio_search_input")
+            )
         }
 
         if (showSplit) {
@@ -256,36 +220,34 @@ fun StudioScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     if (showMerge) {
-                        val mergeMsg = stringResource(R.string.studio_coming_soon_merge)
                         CompactToolTile(
                             title = stringResource(R.string.tool_merge_title),
                             subtitle = stringResource(R.string.tool_merge_subtitle),
-                            icon = Icons.Rounded.Merge,
-                            accent = MaterialTheme.colorScheme.primary,
+                            icon = Icons.AutoMirrored.Rounded.CallMerge,
+                            accent = NexoBlueAccent,
                             brush = Brush.linearGradient(
                                 listOf(
-                                    MaterialTheme.colorScheme.primaryContainer,
-                                    MaterialTheme.colorScheme.surfaceVariant
+                                    NexoBlueAccent.copy(alpha = 0.14f),
+                                    MaterialTheme.colorScheme.surface
                                 )
                             ),
-                            onClick = { onShowComingSoon(mergeMsg) },
+                            onClick = { onEvent(StudioUiEvent.OpenMerge) },
                             modifier = Modifier.weight(1f).testTag("tool_card_merge")
                         )
                     }
                     if (showCompress) {
-                        val compressMsg = stringResource(R.string.studio_coming_soon_compress)
                         CompactToolTile(
                             title = stringResource(R.string.tool_compress_title),
                             subtitle = stringResource(R.string.tool_compress_subtitle),
                             icon = Icons.Rounded.Compress,
-                            accent = NexoBlueAccent,
+                            accent = StatusWarning,
                             brush = Brush.linearGradient(
                                 listOf(
-                                    NexoBlueDeep.copy(alpha = 0.28f),
-                                    MaterialTheme.colorScheme.surfaceVariant
+                                    StatusWarning.copy(alpha = 0.14f),
+                                    MaterialTheme.colorScheme.surface
                                 )
                             ),
-                            onClick = { onShowComingSoon(compressMsg) },
+                            onClick = { onEvent(StudioUiEvent.OpenCompress) },
                             modifier = Modifier.weight(1f).testTag("tool_card_compress")
                         )
                     }
@@ -293,44 +255,76 @@ fun StudioScreen(
             }
         }
 
-        item {
-            Spacer(modifier = Modifier.height(4.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Rounded.History,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(R.string.studio_recent_projects),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                }
-                Text(
-                    text = stringResource(R.string.studio_view_all),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = NexoVioletBright,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { onEvent(StudioUiEvent.OpenVideoSplitter) }
-                        .padding(horizontal = 8.dp, vertical = 14.dp)
+        if (!hasAnyToolMatch && filteredRecent.isEmpty()) {
+            item {
+                NexoEmptyStateCard(
+                    icon = Icons.Rounded.SearchOff,
+                    title = stringResource(R.string.studio_empty_search_title),
+                    description = stringResource(R.string.studio_empty_search_body),
+                    actionLabel = stringResource(R.string.action_clear_search),
+                    actionIcon = Icons.Rounded.Close,
+                    actionTestTag = "studio_clear_search_button",
+                    onAction = { onEvent(StudioUiEvent.SearchChanged("")) }
                 )
             }
-        }
+        } else {
+            item {
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.History,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.studio_recent_projects),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                    }
+                    if (state.recentProjects.isNotEmpty()) {
+                        Text(
+                            text = stringResource(R.string.studio_clear_history),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onEvent(StudioUiEvent.ClearRecentProjects) }
+                                .padding(horizontal = 10.dp, vertical = 14.dp)
+                                .testTag("studio_clear_history_button")
+                        )
+                    }
+                }
+            }
 
-        items(filteredRecent, key = { it.id }) { project ->
-            RecentProjectRow(
-                project = project,
-                onClick = { onEvent(StudioUiEvent.OpenRecentProject(project.id)) }
-            )
+            if (filteredRecent.isEmpty() && query.isEmpty()) {
+                item {
+                    NexoEmptyStateCard(
+                        icon = Icons.Rounded.FolderSpecial,
+                        title = stringResource(R.string.studio_empty_recent_title),
+                        description = stringResource(R.string.studio_empty_recent_body),
+                        actionLabel = stringResource(R.string.studio_empty_recent_cta),
+                        actionIcon = Icons.Rounded.MovieCreation,
+                        actionTestTag = "studio_empty_open_splitter_button",
+                        onAction = { onEvent(StudioUiEvent.OpenVideoSplitter) },
+                        modifier = Modifier.testTag("studio_empty_recent_card")
+                    )
+                }
+            } else {
+                items(filteredRecent, key = { it.id }) { project ->
+                    RecentProjectRow(
+                        project = project,
+                        onClick = { onEvent(StudioUiEvent.OpenRecentProject(project)) }
+                    )
+                }
+            }
         }
     }
 }

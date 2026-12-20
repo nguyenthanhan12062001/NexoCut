@@ -50,6 +50,18 @@ class JniNativeBridge : NexoCoreEngine {
         coverBytes: ByteArray
     ): ByteArray?
 
+    private external fun nativeBuildSegmentArtifactNames(
+        baseName: String,
+        partIndex: Int,
+        mediaExtension: String,
+        coverExtension: String
+    ): Array<String>?
+
+    private external fun nativeCanTransitionJobState(
+        fromOrdinal: Int,
+        toOrdinal: Int
+    ): Boolean
+
     override fun planUniformSplitTypeB(
         totalDurationMs: Long,
         segmentDurationMs: Long,
@@ -95,10 +107,27 @@ class JniNativeBridge : NexoCoreEngine {
         partIndex: Int,
         mediaExtension: String,
         coverExtension: String
-    ): ArtifactPair = reference.buildSegmentArtifactNames(baseName, partIndex, mediaExtension, coverExtension)
+    ): ArtifactPair {
+        if (!isNativeLoaded) {
+            return reference.buildSegmentArtifactNames(baseName, partIndex, mediaExtension, coverExtension)
+        }
+        val names = runCatching {
+            nativeBuildSegmentArtifactNames(baseName, partIndex, mediaExtension, coverExtension)
+        }.getOrNull()
+        return if (names != null && names.size >= 2) {
+            ArtifactPair(mediaFileName = names[0], coverFileName = names[1])
+        } else {
+            reference.buildSegmentArtifactNames(baseName, partIndex, mediaExtension, coverExtension)
+        }
+    }
 
     override fun canTransitionJobState(from: ExportJobStatus, to: ExportJobStatus): Boolean =
-        reference.canTransitionJobState(from, to)
+        if (isNativeLoaded) {
+            runCatching { nativeCanTransitionJobState(from.ordinal, to.ordinal) }
+                .getOrElse { reference.canTransitionJobState(from, to) }
+        } else {
+            reference.canTransitionJobState(from, to)
+        }
 
     override fun computeFadeGain(
         positionMs: Long,

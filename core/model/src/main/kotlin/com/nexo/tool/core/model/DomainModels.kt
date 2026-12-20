@@ -25,7 +25,9 @@ enum class ExportJobStatus {
 
 enum class ExportMediaType {
     VIDEO_PART,
-    AUDIO_TRACK
+    AUDIO_TRACK,
+    MERGE_MEDIA,
+    COMPRESS_VIDEO
 }
 
 enum class PresetCategory {
@@ -78,7 +80,7 @@ data class Id3Metadata(
     val title: String,
     val artist: String,
     val album: String = "NexoCut",
-    val cover: CoverRef = CoverRef(CoverSourceKind.SAMPLE_CAT)
+    val cover: CoverRef = CoverRef()
 )
 
 data class MediaSourceInfo(
@@ -122,7 +124,55 @@ data class ExportJob(
     val exportEndMs: Long = 0L,
     val outputPath: String? = null,
     val errorMessage: String? = null,
-    val audioTrimPlan: AudioTrimPlan? = null
+    val audioTrimPlan: AudioTrimPlan? = null,
+    val mergePlan: MergePlan? = null,
+    val compressPlan: VideoCompressPlan? = null
+)
+
+enum class MergeMediaKind {
+    VIDEO,
+    AUDIO
+}
+
+data class MergeMediaItem(
+    val id: String,
+    val uriString: String,
+    val displayName: String,
+    val durationMs: Long,
+    val sizeBytes: Long,
+    val width: Int = 0,
+    val height: Int = 0,
+    val mimeType: String = "",
+    val cover: CoverRef = CoverRef()
+)
+
+data class MergePlan(
+    val mediaKind: MergeMediaKind,
+    val items: List<MergeMediaItem>,
+    val outputBaseName: String
+)
+
+enum class CompressPreset(
+    val maxLongSidePx: Int,
+    val defaultBitrateBps: Int
+) {
+    HIGH_1080P(1080, 4_000_000),
+    BALANCED_720P(720, 2_500_000),
+    SMALL_480P(480, 1_200_000),
+    CUSTOM(720, 2_000_000)
+}
+
+data class VideoCompressPlan(
+    val sourceUriString: String,
+    val sourceFileName: String,
+    val durationMs: Long,
+    val originalSizeBytes: Long,
+    val srcWidth: Int,
+    val srcHeight: Int,
+    val maxLongSidePx: Int,
+    val targetBitrateBps: Int,
+    val keepAudio: Boolean,
+    val outputBaseName: String
 )
 
 data class ToolPreset(
@@ -141,7 +191,9 @@ data class RecentProject(
     val fileName: String,
     val subtitle: String,
     val isAudio: Boolean,
-    val cover: CoverRef
+    val cover: CoverRef = CoverRef(),
+    val sourceUriString: String? = null,
+    val timestampMs: Long = 0L
 )
 
 enum class EngineErrorCode {

@@ -19,3 +19,8 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# Preserve JNI bridge class and native method names for libnexotool_engine.so
+-keepclasseswithmembernames,includedescriptorclasses class com.nexo.tool.core.nativeengine.JniNativeBridge {
+    native <methods>;
+}

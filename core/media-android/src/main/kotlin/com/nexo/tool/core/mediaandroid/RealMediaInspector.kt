@@ -135,10 +135,10 @@ object RealMediaInspector {
             extractor.setDataSource(context, uri, null)
             val audioTrackIndex = (0 until extractor.trackCount).firstOrNull { idx ->
                 extractor.getTrackFormat(idx).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
-            } ?: return@runCatching List(buckets) { 0.25f }
+            } ?: return@runCatching emptyList()
 
             val format = extractor.getTrackFormat(audioTrackIndex)
-            val mime = format.getString(MediaFormat.KEY_MIME) ?: return@runCatching List(buckets) { 0.25f }
+            val mime = format.getString(MediaFormat.KEY_MIME) ?: return@runCatching emptyList()
             val durationUs = if (format.containsKey(MediaFormat.KEY_DURATION)) {
                 format.getLong(MediaFormat.KEY_DURATION).coerceAtLeast(1_000_000L)
             } else {

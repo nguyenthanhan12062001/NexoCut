@@ -29,20 +29,26 @@ class NexoToolRobolectricTest {
     val composeRule = createComposeRule()
 
     @Test
-    fun `app identity matches NexoCut and com_nexo_tool`() {
+    fun `app identity matches NexoCut and com_nexo_tool v1_2_0`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         assertEquals("NexoCut", context.getString(R.string.app_name))
         assertEquals("com.nexo.tool", BuildConfig.APPLICATION_ID)
-        assertEquals("1.1.0", BuildConfig.VERSION_NAME)
-        assertEquals(2, BuildConfig.VERSION_CODE)
+        assertEquals("1.2.0", BuildConfig.VERSION_NAME)
+        assertEquals(3, BuildConfig.VERSION_CODE)
     }
 
     @Test
-    fun `navigate studio to video splitter and adjust overlap`() {
+    fun `studio shows empty recent state and navigates to video splitter`() {
         composeRule.setContent { NexoToolApp() }
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("studio_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("studio_screen")
+            .performScrollToNode(hasTestTag("studio_empty_recent_card"))
+        composeRule.onNodeWithTag("studio_empty_recent_card").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("studio_screen")
+            .performScrollToNode(hasTestTag("tool_card_video_splitter"))
         composeRule.onNodeWithTag("tool_card_video_splitter").performClick()
         composeRule.waitForIdle()
 
@@ -60,16 +66,52 @@ class NexoToolRobolectricTest {
     }
 
     @Test
-    fun `switch bottom nav tabs across presets and queue`() {
+    fun `navigate studio to merge and compress screens with polished empty states`() {
+        composeRule.setContent { NexoToolApp() }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("studio_screen")
+            .performScrollToNode(hasTestTag("tool_card_merge"))
+        composeRule.onNodeWithTag("tool_card_merge").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("merge_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("merge_empty_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("merge_mode_audio").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("merge_empty_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("merge_back_button").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("studio_screen")
+            .performScrollToNode(hasTestTag("tool_card_compress"))
+        composeRule.onNodeWithTag("tool_card_compress").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("compress_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("compress_empty_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("compress_list")
+            .performScrollToNode(hasTestTag("compress_preset_custom"))
+        composeRule.onNodeWithTag("compress_preset_custom").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("compress_list")
+            .performScrollToNode(hasTestTag("compress_bitrate_slider"))
+        composeRule.onNodeWithTag("compress_bitrate_slider").assertIsDisplayed()
+        composeRule.onNodeWithTag("compress_back_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("studio_screen").assertIsDisplayed()
+    }
+
+    @Test
+    fun `switch bottom nav tabs across presets and queue empty states`() {
         composeRule.setContent { NexoToolApp() }
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("nav_presets_tab").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("presets_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("presets_empty_card").assertIsDisplayed()
         composeRule.onNodeWithTag("presets_tab_audio").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("MP3 320kbps Studio").assertIsDisplayed()
+        composeRule.onNodeWithTag("presets_empty_card").assertIsDisplayed()
 
         composeRule.onNodeWithTag("nav_queue_tab").performClick()
         composeRule.waitForIdle()
@@ -97,6 +139,8 @@ class NexoToolRobolectricTest {
         composeRule.onNodeWithTag("settings_list")
             .performScrollToNode(hasTestTag("settings_about_card"))
         composeRule.onNodeWithTag("settings_author_name").assertTextEquals("Nguyen Thanh An")
+        composeRule.onNodeWithTag("settings_cpp_status_dot").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_cpp_status_value").assertTextEquals("Inactive")
 
         composeRule.onNodeWithTag("settings_list")
             .performScrollToNode(hasTestTag("settings_language_row"))
@@ -124,5 +168,11 @@ class NexoToolRobolectricTest {
         composeRule.onNodeWithTag("language_option_vi").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Ngôn ngữ").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("language_picker_back_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_list")
+            .performScrollToNode(hasTestTag("settings_about_card"))
+        composeRule.onNodeWithTag("settings_cpp_status_value").assertTextEquals("Không hoạt động")
     }
 }

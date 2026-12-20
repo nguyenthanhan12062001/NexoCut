@@ -49,10 +49,12 @@ data class SettingsUiState(
     val selectedLanguage: AppLanguage = AppLanguage.SYSTEM,
     val outputFolderUri: String? = null,
     val outputFolderLabel: String? = null,
-    val appVersionLabel: String = "v1.1.0",
+    val appVersionLabel: String = "v1.2.0",
     val coreBackendName: String = "Reference",
     val authorName: String = APP_AUTHOR_NAME
-)
+) {
+    val isNativeCppActive: Boolean get() = coreBackendName == "cpp17-jni"
+}
 
 sealed interface SettingsUiEvent {
     data class SelectThemeMode(val mode: ThemeMode) : SettingsUiEvent

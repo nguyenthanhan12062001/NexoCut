@@ -51,11 +51,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.nexo.tool.core.ui.R
 import com.nexo.tool.core.model.AudioOutputFormat
 import com.nexo.tool.core.model.PresetCategory
 import com.nexo.tool.core.model.PresetIconKind
 import com.nexo.tool.core.model.ToolPreset
+import com.nexo.tool.core.ui.R
+import com.nexo.tool.core.ui.components.NexoEmptyStateCard
 import com.nexo.tool.core.ui.theme.NexoBlueAccent
 import com.nexo.tool.core.ui.theme.NexoTeal
 import com.nexo.tool.core.ui.theme.NexoTealDeep
@@ -100,7 +101,6 @@ fun PresetsScreen(
             }
         }
 
-        // Category Toggle
         Surface(
             color = MaterialTheme.colorScheme.surface,
             shape = RoundedCornerShape(16.dp),
@@ -116,9 +116,7 @@ fun PresetsScreen(
                     selected = state.selectedCategory == PresetCategory.VIDEO,
                     selectedColor = NexoViolet,
                     onClick = { onEvent(PresetsUiEvent.SelectCategory(PresetCategory.VIDEO)) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("presets_tab_video")
+                    modifier = Modifier.weight(1f).testTag("presets_tab_video")
                 )
                 CategoryTab(
                     label = stringResource(R.string.presets_audio),
@@ -126,39 +124,65 @@ fun PresetsScreen(
                     selected = state.selectedCategory == PresetCategory.AUDIO,
                     selectedColor = NexoTealDeep,
                     onClick = { onEvent(PresetsUiEvent.SelectCategory(PresetCategory.AUDIO)) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("presets_tab_audio")
+                    modifier = Modifier.weight(1f).testTag("presets_tab_audio")
                 )
             }
         }
 
-        LazyColumn(
-            modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            items(state.filteredPresets, key = { it.id }) { preset ->
-                PresetCard(
-                    preset = preset,
-                    onApply = { onApplyPreset(preset) },
-                    onDelete = { onEvent(PresetsUiEvent.DeletePreset(preset.id)) }
+        if (state.filteredPresets.isEmpty()) {
+            val isVideo = state.selectedCategory == PresetCategory.VIDEO
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                NexoEmptyStateCard(
+                    icon = if (isVideo) Icons.Rounded.Videocam else Icons.Rounded.GraphicEq,
+                    title = stringResource(
+                        if (isVideo) R.string.presets_empty_video_title else R.string.presets_empty_audio_title
+                    ),
+                    description = stringResource(
+                        if (isVideo) R.string.presets_empty_video_body else R.string.presets_empty_audio_body
+                    ),
+                    actionLabel = stringResource(R.string.presets_empty_cta),
+                    actionIcon = Icons.Rounded.Add,
+                    actionTestTag = "presets_empty_create_button",
+                    accentStart = if (isVideo) NexoViolet else NexoTealDeep,
+                    accentEnd = if (isVideo) NexoVioletBright else NexoTeal,
+                    onAction = { onEvent(PresetsUiEvent.SetCreateDialogVisible(true)) },
+                    modifier = Modifier.testTag("presets_empty_card")
                 )
             }
-        }
+        } else {
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(state.filteredPresets, key = { it.id }) { preset ->
+                    PresetCard(
+                        preset = preset,
+                        onApply = { onApplyPreset(preset) },
+                        onDelete = { onEvent(PresetsUiEvent.DeletePreset(preset.id)) }
+                    )
+                }
+            }
 
-        OutlinedButton(
-            onClick = { onEvent(PresetsUiEvent.SetCreateDialogVisible(true)) },
-            shape = RoundedCornerShape(16.dp),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp)
-                .height(52.dp)
-        ) {
-            Icon(imageVector = Icons.Rounded.Add, contentDescription = null)
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(text = stringResource(R.string.action_add_preset))
+            OutlinedButton(
+                onClick = { onEvent(PresetsUiEvent.SetCreateDialogVisible(true)) },
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .height(52.dp)
+            ) {
+                Icon(imageVector = Icons.Rounded.Add, contentDescription = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(text = stringResource(R.string.action_add_preset))
+            }
         }
     }
 
@@ -166,7 +190,7 @@ fun PresetsScreen(
         CreatePresetDialog(
             initialCategory = state.selectedCategory,
             onDismiss = { onEvent(PresetsUiEvent.SetCreateDialogVisible(false)) },
-            onSave = { title, durationSec, overlapSec, cat ->
+            onSave = { title, durationSec, overlapSec, audioFormat, cat ->
                 onEvent(
                     PresetsUiEvent.CreatePreset(
                         title = title,
@@ -174,7 +198,7 @@ fun PresetsScreen(
                         category = cat,
                         segmentDurationSeconds = durationSec,
                         overlapSeconds = overlapSec,
-                        audioFormat = AudioOutputFormat.MP3_320
+                        audioFormat = audioFormat
                     )
                 )
             }
@@ -250,12 +274,7 @@ private fun PresetCard(
                     .background(Brush.linearGradient(colors)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(26.dp)
-                )
+                Icon(imageVector = icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(26.dp))
             }
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -289,11 +308,12 @@ private fun PresetCard(
 private fun CreatePresetDialog(
     initialCategory: PresetCategory,
     onDismiss: () -> Unit,
-    onSave: (String, Int, Int, PresetCategory) -> Unit
+    onSave: (String, Int, Int, AudioOutputFormat, PresetCategory) -> Unit
 ) {
     var title by remember { mutableStateOf("") }
     var durationSec by remember { mutableStateOf("60") }
     var overlapSec by remember { mutableStateOf("3") }
+    var selectedFormat by remember { mutableStateOf(AudioOutputFormat.MP3_320) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -304,7 +324,8 @@ private fun CreatePresetDialog(
                     value = title,
                     onValueChange = { title = it },
                     label = { Text(stringResource(R.string.presets_name_label)) },
-                    singleLine = true
+                    singleLine = true,
+                    modifier = Modifier.testTag("preset_title_input")
                 )
                 if (initialCategory == PresetCategory.VIDEO) {
                     OutlinedTextField(
@@ -319,6 +340,41 @@ private fun CreatePresetDialog(
                         label = { Text(stringResource(R.string.presets_overlap_label)) },
                         singleLine = true
                     )
+                } else {
+                    Text(
+                        text = stringResource(R.string.presets_format_label),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        AudioOutputFormat.entries.forEach { format ->
+                            val selected = format == selectedFormat
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(
+                                        if (selected) NexoTealDeep
+                                        else MaterialTheme.colorScheme.surfaceVariant
+                                    )
+                                    .clickable { selectedFormat = format }
+                                    .padding(vertical = 10.dp, horizontal = 4.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = format.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
                 }
             }
         },
@@ -327,9 +383,10 @@ private fun CreatePresetDialog(
                 onClick = {
                     val d = durationSec.toIntOrNull() ?: 60
                     val o = overlapSec.toIntOrNull() ?: 3
-                    onSave(title, d, o, initialCategory)
+                    onSave(title, d, o, selectedFormat, initialCategory)
                 },
-                enabled = title.isNotBlank()
+                enabled = title.isNotBlank(),
+                modifier = Modifier.testTag("preset_save_button")
             ) { Text(stringResource(R.string.action_create)) }
         },
         dismissButton = {

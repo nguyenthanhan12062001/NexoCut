@@ -45,10 +45,7 @@ enum class PresetIconKind {
 
 enum class CoverSourceKind {
     NONE,
-    URI,
-    SAMPLE_SUNSET,
-    SAMPLE_CAT,
-    SAMPLE_LAVENDER
+    URI
 }
 
 data class CoverRef(

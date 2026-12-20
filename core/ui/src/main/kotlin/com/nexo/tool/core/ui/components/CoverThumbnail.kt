@@ -22,9 +22,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
-import com.nexo.tool.core.ui.R
 import com.nexo.tool.core.model.CoverRef
 import com.nexo.tool.core.model.CoverSourceKind
 import com.nexo.tool.core.ui.theme.NexoBlueAccent
@@ -34,8 +32,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Renders either a user-selected Photo Picker URI (decoded off the Main thread),
- * a bundled sample drawable, or a clean placeholder badge.
+ * Renders either a user-selected Photo Picker URI (decoded off the Main thread)
+ * or a clean placeholder badge.
  */
 @Composable
 fun CoverThumbnail(
@@ -65,30 +63,6 @@ fun CoverThumbnail(
             decodedBitmap != null -> {
                 Image(
                     bitmap = decodedBitmap!!.asImageBitmap(),
-                    contentDescription = contentDescription,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-            cover.kind == CoverSourceKind.SAMPLE_SUNSET -> {
-                Image(
-                    painter = painterResource(id = R.drawable.sample_video_sunset),
-                    contentDescription = contentDescription,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-            cover.kind == CoverSourceKind.SAMPLE_CAT -> {
-                Image(
-                    painter = painterResource(id = R.drawable.sample_cover_cat),
-                    contentDescription = contentDescription,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-            cover.kind == CoverSourceKind.SAMPLE_LAVENDER -> {
-                Image(
-                    painter = painterResource(id = R.drawable.sample_cover_lavender),
                     contentDescription = contentDescription,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()

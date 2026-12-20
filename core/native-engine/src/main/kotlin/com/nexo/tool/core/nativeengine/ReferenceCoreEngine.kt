@@ -245,4 +245,51 @@ class ReferenceCoreEngine : NexoCoreEngine {
         out.write((value ushr 7) and 0x7F)
         out.write(value and 0x7F)
     }
+
+    override fun buildMp4UdtaCoverBox(
+        coverMimeType: String,
+        coverBytes: ByteArray
+    ): Result<ByteArray> {
+        if (coverBytes.isEmpty()) return Result.success(ByteArray(0))
+        val isPng = coverMimeType.contains("png", ignoreCase = true)
+        val dataType = if (isPng) 14 else 13
+        val dataSize = 16 + coverBytes.size
+        val covrSize = 8 + dataSize
+        val ilstSize = 8 + covrSize
+        val hdlrSize = 33
+        val metaSize = 12 + hdlrSize + ilstSize
+        val udtaSize = 8 + metaSize
+
+        val out = ByteArrayOutputStream(udtaSize)
+        fun writeTag(tag: String) = out.write(tag.toByteArray(StandardCharsets.ISO_8859_1))
+
+        writeBigEndian32(out, udtaSize)
+        writeTag("udta")
+
+        writeBigEndian32(out, metaSize)
+        writeTag("meta")
+        writeBigEndian32(out, 0)
+
+        writeBigEndian32(out, hdlrSize)
+        writeTag("hdlr")
+        writeBigEndian32(out, 0)
+        writeBigEndian32(out, 0)
+        writeTag("mdir")
+        writeTag("appl")
+        writeBigEndian32(out, 0)
+        writeBigEndian32(out, 0)
+        out.write(0x00)
+
+        writeBigEndian32(out, ilstSize)
+        writeTag("ilst")
+        writeBigEndian32(out, covrSize)
+        writeTag("covr")
+        writeBigEndian32(out, dataSize)
+        writeTag("data")
+        writeBigEndian32(out, dataType)
+        writeBigEndian32(out, 0)
+        out.write(coverBytes)
+
+        return Result.success(out.toByteArray())
+    }
 }

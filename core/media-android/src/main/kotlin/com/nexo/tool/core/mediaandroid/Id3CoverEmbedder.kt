@@ -1,11 +1,13 @@
 package com.nexo.tool.core.mediaandroid
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 
 /**
- * Loads validated cover art bytes from ContentResolver so ID3v2.3 + APIC frame serialization
- * runs strictly inside NexoCoreEngine (C++17 container_metadata.cpp via JNI when loaded).
+ * Loads validated cover art bytes/bitmaps from ContentResolver or cached file:// URIs
+ * so ID3v2.3 (`APIC`) and MP4 (`covr`) serialization run inside NexoCoreEngine.
  */
 internal object Id3CoverEmbedder {
 
@@ -23,10 +25,26 @@ internal object Id3CoverEmbedder {
             context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
         }.getOrNull()?.takeIf { it.isNotEmpty() && it.size <= MAX_COVER_BYTES } ?: return null
 
-        val mime = runCatching {
-            context.contentResolver.getType(uri)
-        }.getOrNull()?.takeIf { it.startsWith("image/") } ?: "image/jpeg"
+        val isPngHeader = imageBytes.size >= 4 &&
+            imageBytes[0] == 0x89.toByte() &&
+            imageBytes[1] == 'P'.code.toByte() &&
+            imageBytes[2] == 'N'.code.toByte() &&
+            imageBytes[3] == 'G'.code.toByte()
+
+        val mime = when {
+            isPngHeader -> "image/png"
+            else -> runCatching {
+                context.contentResolver.getType(uri)
+            }.getOrNull()?.takeIf { it.startsWith("image/") } ?: "image/jpeg"
+        }
 
         return CoverArtPayload(mimeType = mime, bytes = imageBytes)
+    }
+
+    fun loadCoverBitmap(context: Context, coverUriString: String?): Bitmap? {
+        val payload = loadCoverArt(context, coverUriString) ?: return null
+        return runCatching {
+            BitmapFactory.decodeByteArray(payload.bytes, 0, payload.bytes.size)
+        }.getOrNull()
     }
 }

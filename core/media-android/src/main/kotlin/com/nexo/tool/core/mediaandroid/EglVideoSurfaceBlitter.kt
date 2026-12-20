@@ -1,5 +1,6 @@
 package com.nexo.tool.core.mediaandroid
 
+import android.graphics.Bitmap
 import android.graphics.SurfaceTexture
 import android.opengl.EGL14
 import android.opengl.EGLConfig
@@ -9,6 +10,7 @@ import android.opengl.EGLExt
 import android.opengl.EGLSurface
 import android.opengl.GLES11Ext
 import android.opengl.GLES20
+import android.opengl.GLUtils
 import android.opengl.Matrix
 import android.view.Surface
 import java.nio.ByteBuffer
@@ -30,6 +32,10 @@ internal class EglVideoSurfaceBlitter(encoderInputSurface: Surface) : AutoClosea
     private var aTexCoordLoc = 0
     private var uMvpLoc = 0
     private var uStMatrixLoc = 0
+    private var bitmapProgram = 0
+    private var bitmapPosLoc = 0
+    private var bitmapTexCoordLoc = 0
+    private var bitmapTextureId = 0
 
     private val stMatrix = FloatArray(16)
     private val mvpMatrix = FloatArray(16)
@@ -45,6 +51,15 @@ internal class EglVideoSurfaceBlitter(encoderInputSurface: Surface) : AutoClosea
         .asFloatBuffer()
         .apply {
             put(VERTICES)
+            position(0)
+        }
+
+    private val bitmapQuadVertices: FloatBuffer = ByteBuffer
+        .allocateDirect(BITMAP_VERTICES.size * 4)
+        .order(ByteOrder.nativeOrder())
+        .asFloatBuffer()
+        .apply {
+            put(BITMAP_VERTICES)
             position(0)
         }
 
@@ -138,6 +153,43 @@ internal class EglVideoSurfaceBlitter(encoderInputSurface: Surface) : AutoClosea
         EGL14.eglSwapBuffers(eglDisplay, eglSurface)
     }
 
+    /**
+     * Uploads [bitmap] (pre-fitted and pre-rotated to encoder dimensions) and renders it as a frame.
+     */
+    fun drawBitmapFrame(bitmap: Bitmap, presentationTimeUs: Long) {
+        if (bitmapTextureId == 0) {
+            val textures = IntArray(1)
+            GLES20.glGenTextures(1, textures, 0)
+            bitmapTextureId = textures[0]
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, bitmapTextureId)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+        } else {
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, bitmapTextureId)
+        }
+        GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bitmap, 0)
+
+        GLES20.glClearColor(0f, 0f, 0f, 1f)
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+        GLES20.glUseProgram(bitmapProgram)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, bitmapTextureId)
+
+        bitmapQuadVertices.position(0)
+        GLES20.glVertexAttribPointer(bitmapPosLoc, 3, GLES20.GL_FLOAT, false, 20, bitmapQuadVertices)
+        GLES20.glEnableVertexAttribArray(bitmapPosLoc)
+
+        bitmapQuadVertices.position(3)
+        GLES20.glVertexAttribPointer(bitmapTexCoordLoc, 2, GLES20.GL_FLOAT, false, 20, bitmapQuadVertices)
+        GLES20.glEnableVertexAttribArray(bitmapTexCoordLoc)
+
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        EGLExt.eglPresentationTimeANDROID(eglDisplay, eglSurface, presentationTimeUs * 1_000L)
+        EGL14.eglSwapBuffers(eglDisplay, eglSurface)
+    }
+
     private fun setupEgl(surface: Surface) {
         eglDisplay = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
         require(eglDisplay != EGL14.EGL_NO_DISPLAY) { "Unable to acquire EGL14 display" }
@@ -202,6 +254,19 @@ internal class EglVideoSurfaceBlitter(encoderInputSurface: Surface) : AutoClosea
         GLES20.glTexParameterf(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR.toFloat())
         GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
         GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+
+        val bVShader = compileShader(GLES20.GL_VERTEX_SHADER, BITMAP_VERTEX_SHADER)
+        val bFShader = compileShader(GLES20.GL_FRAGMENT_SHADER, BITMAP_FRAGMENT_SHADER)
+        bitmapProgram = GLES20.glCreateProgram().also { prog ->
+            GLES20.glAttachShader(prog, bVShader)
+            GLES20.glAttachShader(prog, bFShader)
+            GLES20.glLinkProgram(prog)
+            val linked = IntArray(1)
+            GLES20.glGetProgramiv(prog, GLES20.GL_LINK_STATUS, linked, 0)
+            require(linked[0] == GLES20.GL_TRUE) { "Bitmap GL link error: ${GLES20.glGetProgramInfoLog(prog)}" }
+        }
+        bitmapPosLoc = GLES20.glGetAttribLocation(bitmapProgram, "aPosition")
+        bitmapTexCoordLoc = GLES20.glGetAttribLocation(bitmapProgram, "aTextureCoord")
     }
 
     private fun compileShader(type: Int, source: String): Int =
@@ -238,6 +303,13 @@ internal class EglVideoSurfaceBlitter(encoderInputSurface: Surface) : AutoClosea
             -1f, 1f, 0f, 0f, 1f,
             1f, 1f, 0f, 1f, 1f
         )
+        // Android Bitmap row 0 maps to OpenGL V=0, so top vertex samples V=0 and bottom samples V=1
+        val BITMAP_VERTICES = floatArrayOf(
+            -1f, -1f, 0f, 0f, 1f,
+            1f, -1f, 0f, 1f, 1f,
+            -1f, 1f, 0f, 0f, 0f,
+            1f, 1f, 0f, 1f, 0f
+        )
         const val VERTEX_SHADER = """
             uniform mat4 uMVPMatrix;
             uniform mat4 uSTMatrix;
@@ -254,6 +326,23 @@ internal class EglVideoSurfaceBlitter(encoderInputSurface: Surface) : AutoClosea
             precision mediump float;
             varying vec2 vTextureCoord;
             uniform samplerExternalOES sTexture;
+            void main() {
+                gl_FragColor = texture2D(sTexture, vTextureCoord);
+            }
+        """
+        const val BITMAP_VERTEX_SHADER = """
+            attribute vec4 aPosition;
+            attribute vec2 aTextureCoord;
+            varying vec2 vTextureCoord;
+            void main() {
+                gl_Position = aPosition;
+                vTextureCoord = aTextureCoord;
+            }
+        """
+        const val BITMAP_FRAGMENT_SHADER = """
+            precision mediump float;
+            varying vec2 vTextureCoord;
+            uniform sampler2D sTexture;
             void main() {
                 gl_FragColor = texture2D(sTexture, vTextureCoord);
             }

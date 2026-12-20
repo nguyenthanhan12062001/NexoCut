@@ -10,6 +10,7 @@ import android.os.Environment
 import android.provider.DocumentsContract
 import com.nexo.tool.core.model.AudioTrimPlan
 import com.nexo.tool.core.model.ExportJob
+import com.nexo.tool.core.model.VideoCoverEmbedMode
 import com.nexo.tool.core.nativeengine.NexoCoreEngine
 import java.io.File
 import java.nio.ByteBuffer
@@ -35,6 +36,7 @@ object RealMediaExporter {
 
     fun exportVideoSegment(
         context: Context,
+        coreEngine: NexoCoreEngine,
         job: ExportJob,
         customOutputTreeUri: String? = null,
         onProgress: (Int) -> Unit
@@ -49,17 +51,22 @@ object RealMediaExporter {
         val startUs = job.exportStartMs.coerceAtLeast(0L) * 1_000L
         val endUs = job.exportEndMs.coerceAtLeast(job.exportStartMs + 500L) * 1_000L
         val spanUs = (endUs - startUs).coerceAtLeast(1_000L)
+        val customCoverUri = job.cover.uriString?.takeIf { job.cover.hasImage }
+        val useIntroFrame = job.videoCoverEmbedMode == VideoCoverEmbedMode.VIDEO_INTRO_FRAME && customCoverUri != null
+        val introBitmap = if (useIntroFrame) Id3CoverEmbedder.loadCoverBitmap(context, customCoverUri) else null
 
-        if (job.frameAccurate) {
-            FrameAccurateVideoTrimmer.exportSegment(
-                context = context,
-                sourceUri = sourceUri,
-                startUs = startUs,
-                endUs = endUs,
-                outFile = workingFile,
-                onProgress = onProgress
-            )
-        } else {
+        try {
+            if (job.frameAccurate || introBitmap != null) {
+                FrameAccurateVideoTrimmer.exportSegment(
+                    context = context,
+                    sourceUri = sourceUri,
+                    startUs = startUs,
+                    endUs = endUs,
+                    outFile = workingFile,
+                    coverIntroBitmap = introBitmap,
+                    onProgress = onProgress
+                )
+            } else {
             val extractor = MediaExtractor()
             var muxer: MediaMuxer? = null
             try {
@@ -116,21 +123,26 @@ object RealMediaExporter {
                 runCatching { extractor.release() }
             }
         }
+        } finally {
+            introBitmap?.recycle()
+        }
 
-        val exportedCoverFile = job.pairedCoverName?.let { coverName ->
-            val coverFile = File(targetDir, coverName)
-            savePairedCover(context, sourceUri, job.cover.uriString, startUs, coverFile)
-            coverFile.takeIf { it.exists() }
+        if (customCoverUri != null) {
+            onProgress(90)
+            Id3CoverEmbedder.loadCoverArt(context, customCoverUri)?.let { coverArt ->
+                Mp4CoverAtomEmbedder.injectCoverAtom(
+                    mp4File = workingFile,
+                    coverMimeType = coverArt.mimeType,
+                    coverBytes = coverArt.bytes,
+                    coreEngine = coreEngine
+                )
+            }
         }
 
         val result = if (useSaf) {
-            onProgress(92)
+            onProgress(94)
             val treeUri = Uri.parse(customOutputTreeUri)
             val mediaUri = copyFileToSafTree(context, workingFile, treeUri, "video/mp4", job.fileName)
-            if (exportedCoverFile != null) {
-                runCatching { copyFileToSafTree(context, exportedCoverFile, treeUri, "image/jpeg", exportedCoverFile.name) }
-                exportedCoverFile.delete()
-            }
             workingFile.delete()
             ExportedMediaFile(location = mediaUri.toString(), displayName = job.fileName)
         } else {
@@ -323,33 +335,5 @@ object RealMediaExporter {
             return (10 + size).coerceAtMost(bytes.size)
         }
         return 0
-    }
-
-    private fun savePairedCover(
-        context: Context,
-        sourceVideoUri: Uri,
-        customCoverUriString: String?,
-        frameTimeUs: Long,
-        targetCoverFile: File
-    ) {
-        if (customCoverUriString != null) {
-            val copied = runCatching {
-                context.contentResolver.openInputStream(Uri.parse(customCoverUriString))?.use { input ->
-                    targetCoverFile.outputStream().use { output -> input.copyTo(output) }
-                }
-                true
-            }.getOrDefault(false)
-            if (copied) return
-        }
-        RealMediaInspector.extractVideoFrameToCache(
-            context,
-            sourceVideoUri.toString(),
-            frameTimeUs,
-            targetCoverFile.name
-        )?.let { cachedUri ->
-            runCatching {
-                File(requireNotNull(Uri.parse(cachedUri).path)).copyTo(targetCoverFile, overwrite = true)
-            }
-        }
     }
 }

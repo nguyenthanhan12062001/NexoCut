@@ -32,6 +32,8 @@ class VideoSplitterViewModel(
 ) : ViewModel() {
 
     private val coverByIndex = mutableMapOf<Int, CoverRef>()
+    private val customCoverIndices = mutableSetOf<Int>()
+    private var batchCoverRef: CoverRef? = null
 
     private val _uiState = MutableStateFlow(
         VideoSplitterUiState(
@@ -128,15 +130,14 @@ class VideoSplitterViewModel(
                 }
                 recomputePlan()
             }
+            is VideoSplitterUiEvent.PrepareCoverTarget -> {
+                _uiState.update { it.copy(activeCoverTargetIndex = event.segmentIndex) }
+            }
             is VideoSplitterUiEvent.UpdateSegmentCover -> {
-                coverByIndex[event.segmentIndex] = event.cover
-                _uiState.update { state ->
-                    state.copy(
-                        segments = state.segments.map { seg ->
-                            if (seg.index == event.segmentIndex) seg.copy(cover = event.cover) else seg
-                        }
-                    )
-                }
+                applySingleSegmentCover(event.segmentIndex, event.cover)
+            }
+            is VideoSplitterUiEvent.ApplyBatchCover -> {
+                applyBatchCover(event.cover)
             }
             is VideoSplitterUiEvent.ApplyPreset -> {
                 _uiState.update { state ->
@@ -181,6 +182,71 @@ class VideoSplitterViewModel(
         }
     }
 
+    private fun applySingleSegmentCover(segmentIndex: Int, rawCover: CoverRef) {
+        val initialRef = rawCover.copy(isCustomCover = true)
+        customCoverIndices.add(segmentIndex)
+        coverByIndex[segmentIndex] = initialRef
+        _uiState.update { state ->
+            state.copy(
+                activeCoverTargetIndex = null,
+                segments = state.segments.map { seg ->
+                    if (seg.index == segmentIndex) seg.copy(cover = initialRef) else seg
+                }
+            )
+        }
+        val uriString = rawCover.uriString
+        if (!uriString.isNullOrBlank()) {
+            viewModelScope.launch {
+                val cachedUri = mediaRepository.cachePickedCoverImage(uriString, "seg_$segmentIndex") ?: uriString
+                val cachedRef = CoverRef(CoverSourceKind.URI, cachedUri, isCustomCover = true)
+                if (customCoverIndices.contains(segmentIndex)) {
+                    coverByIndex[segmentIndex] = cachedRef
+                    _uiState.update { state ->
+                        state.copy(
+                            segments = state.segments.map { seg ->
+                                if (seg.index == segmentIndex) seg.copy(cover = cachedRef) else seg
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun applyBatchCover(rawCover: CoverRef) {
+        val initialRef = rawCover.copy(isCustomCover = true)
+        batchCoverRef = initialRef
+        _uiState.update { state ->
+            state.segments.forEach { seg ->
+                customCoverIndices.add(seg.index)
+                coverByIndex[seg.index] = initialRef
+            }
+            state.copy(
+                activeCoverTargetIndex = null,
+                batchCover = initialRef,
+                segments = state.segments.map { it.copy(cover = initialRef) }
+            )
+        }
+        val uriString = rawCover.uriString
+        if (!uriString.isNullOrBlank()) {
+            viewModelScope.launch {
+                val cachedUri = mediaRepository.cachePickedCoverImage(uriString, "batch_cover") ?: uriString
+                val cachedRef = CoverRef(CoverSourceKind.URI, cachedUri, isCustomCover = true)
+                batchCoverRef = cachedRef
+                _uiState.update { state ->
+                    state.segments.forEach { seg ->
+                        customCoverIndices.add(seg.index)
+                        coverByIndex[seg.index] = cachedRef
+                    }
+                    state.copy(
+                        batchCover = cachedRef,
+                        segments = state.segments.map { it.copy(cover = cachedRef) }
+                    )
+                }
+            }
+        }
+    }
+
     private fun loadSourceVideo(uriString: String) {
         _uiState.update { it.copy(isLoadingSource = true, isPlaying = false, errorMessage = null) }
         viewModelScope.launch {
@@ -188,6 +254,8 @@ class VideoSplitterViewModel(
             result.fold(
                 onSuccess = { info ->
                     coverByIndex.clear()
+                    customCoverIndices.clear()
+                    batchCoverRef = null
                     val safeDuration = info.durationMs.coerceAtLeast(1_000L)
                     val defaultSegMs = (safeDuration / 3L).coerceIn(5_000L, 60_000L)
                     val safeOverlap = _uiState.value.overlapMs.coerceAtMost((defaultSegMs / 2L).coerceAtLeast(0L))
@@ -201,6 +269,8 @@ class VideoSplitterViewModel(
                             segmentDurationMs = defaultSegMs,
                             overlapMs = safeOverlap,
                             playheadMs = 0L,
+                            batchCover = CoverRef(),
+                            activeCoverTargetIndex = null,
                             isPlaying = false,
                             isLoadingSource = false,
                             errorMessage = null
@@ -240,26 +310,32 @@ class VideoSplitterViewModel(
             result.fold(
                 onSuccess = { rawSegments ->
                     val hydrated: List<VideoSegment> = rawSegments.map { seg ->
-                        seg.copy(cover = coverByIndex[seg.index] ?: CoverRef())
+                        val fallbackBatch = batchCoverRef
+                        val chosen = coverByIndex[seg.index] ?: fallbackBatch ?: CoverRef()
+                        if (fallbackBatch != null && seg.index !in customCoverIndices) {
+                            customCoverIndices.add(seg.index)
+                            coverByIndex[seg.index] = fallbackBatch
+                        }
+                        seg.copy(cover = chosen)
                     }
                     _uiState.update { it.copy(segments = hydrated, errorMessage = null) }
                     val sourceUri = snapshot.sourceUriString
                     if (extractRealThumbnails && !sourceUri.isNullOrBlank()) {
                         hydrated.forEach { seg ->
-                            if (coverByIndex[seg.index]?.kind != CoverSourceKind.URI) {
+                            if (seg.index !in customCoverIndices && batchCoverRef == null) {
                                 launch {
                                     val thumbUri = mediaRepository.extractVideoFrame(
                                         uriString = sourceUri,
                                         timeUs = seg.exportStartMs.coerceAtLeast(0L) * 1_000L,
                                         fileName = "seg_${sourceUri.hashCode()}_${seg.index}.jpg"
                                     )
-                                    if (thumbUri != null) {
-                                        val ref = CoverRef(CoverSourceKind.URI, thumbUri)
+                                    if (thumbUri != null && seg.index !in customCoverIndices && batchCoverRef == null) {
+                                        val ref = CoverRef(CoverSourceKind.URI, thumbUri, isCustomCover = false)
                                         coverByIndex[seg.index] = ref
                                         _uiState.update { st ->
                                             st.copy(
                                                 segments = st.segments.map { cur ->
-                                                    if (cur.index == seg.index && cur.cover.kind != CoverSourceKind.URI) {
+                                                    if (cur.index == seg.index && !cur.cover.isCustomCover) {
                                                         cur.copy(cover = ref)
                                                     } else cur
                                                 }

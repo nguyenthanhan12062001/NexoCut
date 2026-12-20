@@ -1,5 +1,7 @@
 package com.nexo.tool.feature.settings.api
 
+import com.nexo.tool.core.model.VideoCoverEmbedMode
+
 const val APP_AUTHOR_NAME: String = "Nguyen Thanh An"
 
 enum class ThemeMode(val storageKey: String) {
@@ -42,6 +44,8 @@ interface SettingsRepository {
     fun readOutputFolderUri(): String?
     fun readOutputFolderLabel(): String?
     fun saveOutputFolder(uriString: String?, displayLabel: String?)
+    fun readVideoCoverEmbedMode(): VideoCoverEmbedMode = VideoCoverEmbedMode.MP4_METADATA_ATOM
+    fun saveVideoCoverEmbedMode(mode: VideoCoverEmbedMode) {}
 }
 
 data class SettingsUiState(
@@ -49,7 +53,8 @@ data class SettingsUiState(
     val selectedLanguage: AppLanguage = AppLanguage.SYSTEM,
     val outputFolderUri: String? = null,
     val outputFolderLabel: String? = null,
-    val appVersionLabel: String = "v1.2.0",
+    val videoCoverEmbedMode: VideoCoverEmbedMode = VideoCoverEmbedMode.MP4_METADATA_ATOM,
+    val appVersionLabel: String = "v1.4.0",
     val coreBackendName: String = "Reference",
     val authorName: String = APP_AUTHOR_NAME
 ) {
@@ -61,10 +66,12 @@ sealed interface SettingsUiEvent {
     data class SelectLanguage(val language: AppLanguage) : SettingsUiEvent
     data class SelectOutputFolder(val uriString: String, val displayLabel: String) : SettingsUiEvent
     data object ResetOutputFolder : SettingsUiEvent
+    data class SelectVideoCoverEmbedMode(val mode: VideoCoverEmbedMode) : SettingsUiEvent
 }
 
 sealed interface SettingsEffect {
     data class LanguageUpdated(val language: AppLanguage) : SettingsEffect
     data class ThemeUpdated(val mode: ThemeMode) : SettingsEffect
     data class OutputFolderUpdated(val isCustom: Boolean, val displayLabel: String?) : SettingsEffect
+    data class VideoCoverEmbedModeUpdated(val mode: VideoCoverEmbedMode) : SettingsEffect
 }

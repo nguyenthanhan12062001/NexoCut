@@ -43,6 +43,16 @@ enum class PresetIconKind {
     AUDIO_STUDIO
 }
 
+enum class VideoCoverEmbedMode(val storageKey: String) {
+    MP4_METADATA_ATOM("mp4_covr"),
+    VIDEO_INTRO_FRAME("intro_frame");
+
+    companion object {
+        fun fromStorageKey(key: String?): VideoCoverEmbedMode =
+            entries.firstOrNull { it.storageKey == key } ?: MP4_METADATA_ATOM
+    }
+}
+
 enum class CoverSourceKind {
     NONE,
     URI
@@ -50,7 +60,8 @@ enum class CoverSourceKind {
 
 data class CoverRef(
     val kind: CoverSourceKind = CoverSourceKind.NONE,
-    val uriString: String? = null
+    val uriString: String? = null,
+    val isCustomCover: Boolean = false
 ) {
     val hasImage: Boolean get() = kind != CoverSourceKind.NONE
 }
@@ -123,6 +134,7 @@ data class ExportJob(
     val outputPath: String? = null,
     val errorMessage: String? = null,
     val frameAccurate: Boolean = false,
+    val videoCoverEmbedMode: VideoCoverEmbedMode = VideoCoverEmbedMode.MP4_METADATA_ATOM,
     val audioTrimPlan: AudioTrimPlan? = null,
     val mergePlan: MergePlan? = null,
     val compressPlan: VideoCompressPlan? = null

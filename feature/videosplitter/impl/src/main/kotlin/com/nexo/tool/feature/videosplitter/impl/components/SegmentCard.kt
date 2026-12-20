@@ -43,16 +43,26 @@ internal fun SegmentCard(
     val overlapSec = segment.appliedOverlapMs / 1000L
     val timeRangeText = "${TimeFormatter.formatMmSs(segment.exportStartMs)} – ${TimeFormatter.formatMmSs(segment.exportEndMs)}"
     val durationText = TimeFormatter.formatMmSs(segment.exportDurationMs)
-    val detailText = if (overlapSec > 0L) {
+    val baseDetail = if (overlapSec > 0L) {
         stringResource(R.string.splitter_segment_detail_overlap, overlapSec, durationText)
     } else {
         stringResource(R.string.splitter_segment_detail_none, durationText)
+    }
+    val detailText = if (segment.cover.isCustomCover) {
+        "$baseDetail • ${stringResource(R.string.splitter_segment_custom_cover_badge)}"
+    } else {
+        baseDetail
+    }
+    val borderColor = if (segment.cover.isCustomCover) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+    } else {
+        MaterialTheme.colorScheme.outline
     }
 
     Surface(
         color = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        border = BorderStroke(1.dp, borderColor),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("segment_card_${segment.index}")
@@ -89,12 +99,19 @@ internal fun SegmentCard(
                 Text(
                     text = detailText,
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (overlapSec > 0L) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = when {
+                        segment.cover.isCustomCover -> MaterialTheme.colorScheme.primary
+                        overlapSec > 0L -> MaterialTheme.colorScheme.primary
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            IconButton(onClick = onEdit) {
+            IconButton(
+                onClick = onEdit,
+                modifier = Modifier.testTag("segment_edit_button_${segment.index}")
+            ) {
                 Icon(
                     imageVector = Icons.Rounded.Edit,
                     contentDescription = stringResource(R.string.action_edit),
@@ -102,11 +119,14 @@ internal fun SegmentCard(
                     modifier = Modifier.size(20.dp)
                 )
             }
-            IconButton(onClick = onPickCover) {
+            IconButton(
+                onClick = onPickCover,
+                modifier = Modifier.testTag("segment_cover_button_${segment.index}")
+            ) {
                 Icon(
                     imageVector = Icons.Rounded.AddPhotoAlternate,
                     contentDescription = stringResource(R.string.cd_pick_cover),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = if (segment.cover.isCustomCover) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(20.dp)
                 )
             }

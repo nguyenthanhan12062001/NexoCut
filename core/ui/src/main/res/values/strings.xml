@@ -232,4 +232,18 @@
     <string name="export_notification_channel_desc">Hiển thị thông báo tiến trình khi NexoCut xử lý hoặc nén media ở nền</string>
     <string name="export_notification_title">Đang xử lý %1$d tác vụ media</string>
     <string name="export_notification_body">%1$s • %2$d%%</string>
+    <string name="settings_video_cover_title">Chế độ chèn ảnh bìa Video</string>
+    <string name="settings_video_cover_subtitle">Chọn cách nhúng ảnh bìa vào tệp .mp4 khi xuất video</string>
+    <string name="settings_video_cover_default_badge">Mặc định</string>
+    <string name="settings_video_cover_option_atom_title">Nhúng MP4 Metadata (covr)</string>
+    <string name="settings_video_cover_option_atom_subtitle">Gắn thẻ ảnh bìa trực tiếp vào container .mp4, giữ tốc độ cắt nhanh không cần mã hóa lại</string>
+    <string name="settings_video_cover_option_frame_title">Chèn khung hình đầu Video</string>
+    <string name="settings_video_cover_option_frame_subtitle">Render ảnh bìa thành 0.5s mở đầu luồng H.264/AVC (mọi trình phát đều hiển thị ảnh bìa ở frame đầu)</string>
+    <string name="settings_video_cover_saved_snackbar">Đã đổi chế độ ảnh bìa: %1$s</string>
+    <string name="splitter_batch_cover_title">Ảnh bìa hàng loạt</string>
+    <string name="splitter_batch_cover_subtitle_empty">Chọn 1 ảnh để chèn tự động cho tất cả %1$d đoạn video</string>
+    <string name="splitter_batch_cover_subtitle_active">Đang áp dụng cho toàn bộ %1$d đoạn • Chạm để đổi</string>
+    <string name="splitter_batch_cover_pick">Chọn ảnh</string>
+    <string name="splitter_batch_cover_applied">Đã áp dụng ảnh bìa cho toàn bộ %1$d đoạn</string>
+    <string name="splitter_segment_custom_cover_badge">Đã gắn ảnh bìa</string>
 </resources>

@@ -55,6 +55,7 @@ import com.nexo.tool.feature.settings.impl.components.SettingsAboutCard
 import com.nexo.tool.feature.settings.impl.components.SettingsBentoCard
 import com.nexo.tool.feature.settings.impl.components.SettingsOutputFolderCard
 import com.nexo.tool.feature.settings.impl.components.SettingsTopBar
+import com.nexo.tool.feature.settings.impl.components.SettingsVideoCoverCard
 
 @Composable
 fun SettingsScreen(
@@ -242,6 +243,13 @@ fun SettingsScreen(
 
             item {
                 SettingsOutputFolderCard(
+                    state = state,
+                    onEvent = onEvent
+                )
+            }
+
+            item {
+                SettingsVideoCoverCard(
                     state = state,
                     onEvent = onEvent
                 )

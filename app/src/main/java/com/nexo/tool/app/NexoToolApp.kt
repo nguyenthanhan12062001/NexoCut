@@ -80,7 +80,8 @@ fun NexoToolApp() {
             coreEngine = coreEngine,
             dispatchers = dispatchers,
             appContext = baseContext.applicationContext,
-            outputTreeUriProvider = { settingsVm.uiState.value.outputFolderUri }
+            outputTreeUriProvider = { settingsVm.uiState.value.outputFolderUri },
+            videoCoverEmbedModeProvider = { settingsVm.uiState.value.videoCoverEmbedMode }
         )
     }
     val settingsState by settingsVm.uiState.collectAsStateWithLifecycle()

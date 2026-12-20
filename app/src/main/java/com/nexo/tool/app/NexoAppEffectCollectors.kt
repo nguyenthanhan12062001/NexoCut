@@ -18,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nexo.tool.core.model.ExportJobStatus
+import com.nexo.tool.core.model.VideoCoverEmbedMode
 import com.nexo.tool.core.ui.R
 import com.nexo.tool.feature.audiostudio.api.AudioStudioEffect
 import com.nexo.tool.feature.audiostudio.impl.AudioStudioViewModel
@@ -106,6 +107,16 @@ internal fun NexoAppEffectCollectors(
                     snackbarHostState.showSnackbar(message)
                 }
                 is SettingsEffect.ThemeUpdated -> Unit
+                is SettingsEffect.VideoCoverEmbedModeUpdated -> {
+                    val modeLabel = if (eff.mode == VideoCoverEmbedMode.MP4_METADATA_ATOM) {
+                        resources.getString(R.string.settings_video_cover_option_atom_title)
+                    } else {
+                        resources.getString(R.string.settings_video_cover_option_frame_title)
+                    }
+                    snackbarHostState.showSnackbar(
+                        resources.getString(R.string.settings_video_cover_saved_snackbar, modeLabel)
+                    )
+                }
             }
         }
     }

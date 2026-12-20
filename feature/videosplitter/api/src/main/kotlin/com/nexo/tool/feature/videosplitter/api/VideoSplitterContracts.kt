@@ -17,6 +17,7 @@ data class VideoSplitterUiState(
     val customCutPointsMs: List<Long> = listOf(60_000L, 120_000L, 180_000L),
     val segments: List<VideoSegment> = emptyList(),
     val activeCoverTargetIndex: Int? = null,
+    val batchCover: CoverRef = CoverRef(),
     val engineBackend: String = "",
     val errorMessage: String? = null,
     val isLoadingSource: Boolean = false,
@@ -37,7 +38,9 @@ sealed interface VideoSplitterUiEvent {
     data object CutAtPlayhead : VideoSplitterUiEvent
     data class ToggleFrameAccurate(val enabled: Boolean) : VideoSplitterUiEvent
     data class RemoveCustomCut(val positionMs: Long) : VideoSplitterUiEvent
+    data class PrepareCoverTarget(val segmentIndex: Int) : VideoSplitterUiEvent
     data class UpdateSegmentCover(val segmentIndex: Int, val cover: CoverRef) : VideoSplitterUiEvent
+    data class ApplyBatchCover(val cover: CoverRef) : VideoSplitterUiEvent
     data class ApplyPreset(val segmentDurationMs: Long, val overlapMs: Long) : VideoSplitterUiEvent
     data object RequestBatchExport : VideoSplitterUiEvent
     data object DismissError : VideoSplitterUiEvent

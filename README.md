@@ -10,7 +10,7 @@ All media editing, timeline planning, PCM audio DSP, container metadata tagging,
 
 | Tool | Capabilities |
 | :--- | :--- |
-| **Split Video & Covers** | Uniform splits or custom cut points with **Type-B continuity overlap** (`exportStart = max(0, coreStart - overlap)`), live **Cut-at-Playhead**, optional **Frame-Accurate H.264/AVC** re-encode mode alongside fast **Keyframe Lossless** trimming, and custom cover art per segment via the zero-permission Android Photo Picker. |
+| **Split Video & Covers** | Uniform splits or custom cut points with **Type-B continuity overlap** (`exportStart = max(0, coreStart - overlap)`), live **Cut-at-Playhead**, optional **Frame-Accurate H.264/AVC** re-encode mode alongside fast **Keyframe Lossless** trimming, per-segment **& batch-applied** cover art via the zero-permission Android Photo Picker, and direct in-MP4 cover embedding (**MP4 `covr` metadata atom** or **0.5s H.264 intro frame** selectable in Settings). |
 | **Audio Studio (MP4 to MP3 & Trim/Edit)** | Real PCM waveform decoding, precision trim range sliders, **C++17 DSP Fade In/Out** and **Peak Normalization** (`ApplyFadeEnvelopePcm16` → `.m4a` AAC-LC export), lossless stream copy when DSP effects are off, live fade preview in `MediaPlayer`, and full **ID3v2.3** tag editing (`TIT2`, `TPE1`, `TALB`, `APIC` embedded cover art). |
 | **Merge Media (Video & Audio)** | Multi-file picker, drag-free up/down reordering, fast lossless stream concatenation for matching clips, automatic **Smart Merge** normalization (H.264/AVC + aspect-fit rotation/letterboxing via `EglVideoSurfaceBlitter` + 44.1 kHz stereo AAC-LC) when video specs differ, and direct MP3 frame concatenation with duplicate ID3v2 stripping. |
 | **Compress Video** | Hardware **H.264/AVC MediaCodec** transcoder with `1080p (4 Mbps)`, `720p (2.5 Mbps)`, `480p (1.2 Mbps)`, and `Custom (0.5–8 Mbps)` presets, selectable **Target FPS** (`Original`, `30 FPS`, `60 FPS`), live estimated file size & savings ratio, rotation preservation, and lossless audio passthrough. |
@@ -49,7 +49,7 @@ NexoCut enforces a **22-module Feature-first (`:api` / `:impl`)** Gradle archite
 - **`timeline_planner.{hpp,cpp}`** — Type-B uniform & custom cut boundary calculations and short-tail merging
 - **`batch_queue_planner.{hpp,cpp}`** — Sanitized artifact naming and export job state-machine validation
 - **`audio_dsp.{hpp,cpp}`** — Linear Fade In/Out curve, safe peak normalization (`ComputePeakNormalizationGain`), and PCM16 DSP (`ApplyFadeEnvelopePcm16`)
-- **`container_metadata.{hpp,cpp}`** — Binary ID3v2.3 (`TIT2`, `TPE1`, `TALB`, `APIC`) tag serializer
+- **`container_metadata.{hpp,cpp}`** — Binary ID3v2.3 (`TIT2`, `TPE1`, `TALB`, `APIC`) and MP4 `udta -> meta -> hdlr + ilst -> covr -> data` box builders
 - **`nexotool_jni.cpp`** — JNI exports bridged through `NexoCoreEngine` / `JniNativeBridge` (with 16 KB page-size linker support in `CMakeLists.txt`)
 
 ---
@@ -86,7 +86,7 @@ ctest --test-dir build-cpp --output-on-failure
 
 ## Versioning & CI/CD Workflows
 
-Release metadata is centrally managed in `version.json` (currently **`1.3.0`** / `versionCode = 4`) and enforced via `scripts/versioning/` and `.github/workflows/`:
+Release metadata is centrally managed in `version.json` (currently **`1.4.0`** / `versionCode = 5`) and enforced via `scripts/versioning/` and `.github/workflows/`:
 - **`ci.yml`** — Validates `version.json` & workflow DAGs, executes JVM/Robolectric tests, and builds/runs C++17 `nexotool_core_test` via CTest.
 - **`release-beta.yml` / `release-stable.yml`** — Automated artifact builds, changelog generation (`docs/releases/`), and tagged releases.
 

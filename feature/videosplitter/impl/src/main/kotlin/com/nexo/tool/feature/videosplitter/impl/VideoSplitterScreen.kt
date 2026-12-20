@@ -39,7 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,6 +54,7 @@ import com.nexo.tool.core.ui.R
 import com.nexo.tool.core.ui.theme.NexoViolet
 import com.nexo.tool.feature.videosplitter.api.VideoSplitterUiEvent
 import com.nexo.tool.feature.videosplitter.api.VideoSplitterUiState
+import com.nexo.tool.feature.videosplitter.impl.components.BatchCoverBannerCard
 import com.nexo.tool.feature.videosplitter.impl.components.CustomCutEditorDialog
 import com.nexo.tool.feature.videosplitter.impl.components.OverlapTimelineStrip
 import com.nexo.tool.feature.videosplitter.impl.components.SegmentCard
@@ -79,20 +80,30 @@ fun VideoSplitterScreen(
         }
     }
 
-    var pendingCoverSegmentIndex by remember { mutableIntStateOf(-1) }
-    var cutDialogInitialSeconds by remember { mutableIntStateOf(-1) }
+    var pendingCoverTarget by rememberSaveable { mutableIntStateOf(-1) }
+    var cutDialogInitialSeconds by rememberSaveable { mutableIntStateOf(-1) }
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
-        if (uri != null && pendingCoverSegmentIndex > 0) {
-            onEvent(
-                VideoSplitterUiEvent.UpdateSegmentCover(
-                    segmentIndex = pendingCoverSegmentIndex,
-                    cover = CoverRef(kind = CoverSourceKind.URI, uriString = uri.toString())
-                )
+        val resolvedTarget = pendingCoverTarget.takeIf { it >= 0 } ?: state.activeCoverTargetIndex ?: -1
+        if (uri != null && resolvedTarget >= 0) {
+            val cover = CoverRef(
+                kind = CoverSourceKind.URI,
+                uriString = uri.toString(),
+                isCustomCover = true
             )
+            if (resolvedTarget == 0) {
+                onEvent(VideoSplitterUiEvent.ApplyBatchCover(cover))
+            } else {
+                onEvent(
+                    VideoSplitterUiEvent.UpdateSegmentCover(
+                        segmentIndex = resolvedTarget,
+                        cover = cover
+                    )
+                )
+            }
         }
-        pendingCoverSegmentIndex = -1
+        pendingCoverTarget = -1
     }
 
     val openVideoPicker = {
@@ -275,11 +286,27 @@ fun VideoSplitterScreen(
                     }
                 }
             }
+            if (state.hasRealSource && state.segments.isNotEmpty()) {
+                item {
+                    BatchCoverBannerCard(
+                        batchCover = state.batchCover,
+                        segmentCount = state.segments.size,
+                        onPickBatchCover = {
+                            pendingCoverTarget = 0
+                            onEvent(VideoSplitterUiEvent.PrepareCoverTarget(0))
+                            photoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        }
+                    )
+                }
+            }
             items(state.segments, key = { it.index }) { segment ->
                 SegmentCard(
                     segment = segment,
                     onPickCover = {
-                        pendingCoverSegmentIndex = segment.index
+                        pendingCoverTarget = segment.index
+                        onEvent(VideoSplitterUiEvent.PrepareCoverTarget(segment.index))
                         photoPickerLauncher.launch(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                         )

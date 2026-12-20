@@ -27,6 +27,7 @@ class SettingsViewModel(
             selectedLanguage = repository.readLanguage(),
             outputFolderUri = repository.readOutputFolderUri(),
             outputFolderLabel = repository.readOutputFolderLabel(),
+            videoCoverEmbedMode = repository.readVideoCoverEmbedMode(),
             appVersionLabel = appVersionLabel,
             coreBackendName = coreBackendName
         )
@@ -68,6 +69,14 @@ class SettingsViewModel(
                 _uiState.update { it.copy(outputFolderUri = null, outputFolderLabel = null) }
                 viewModelScope.launch {
                     _effects.emit(SettingsEffect.OutputFolderUpdated(isCustom = false, displayLabel = null))
+                }
+            }
+            is SettingsUiEvent.SelectVideoCoverEmbedMode -> {
+                if (_uiState.value.videoCoverEmbedMode == event.mode) return
+                repository.saveVideoCoverEmbedMode(event.mode)
+                _uiState.update { it.copy(videoCoverEmbedMode = event.mode) }
+                viewModelScope.launch {
+                    _effects.emit(SettingsEffect.VideoCoverEmbedModeUpdated(event.mode))
                 }
             }
         }

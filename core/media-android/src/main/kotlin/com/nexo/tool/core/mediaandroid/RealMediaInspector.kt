@@ -118,6 +118,43 @@ object RealMediaInspector {
         }
     }.getOrNull()
 
+    fun cachePickedCoverImage(
+        context: Context,
+        uriString: String,
+        cacheKey: String
+    ): String? = runCatching {
+        val uri = Uri.parse(uriString)
+        val rawBytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            ?.takeIf { it.isNotEmpty() } ?: return@runCatching null
+        val dir = File(context.cacheDir, "nexocut_covers").apply { mkdirs() }
+        val safeKey = cacheKey.replace(Regex("[^A-Za-z0-9_-]"), "_")
+        val outFile = File(dir, "picked_${safeKey}_${uriString.hashCode().toUInt()}.jpg")
+
+        val decoded = android.graphics.BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size)
+        if (decoded != null) {
+            val maxSide = maxOf(decoded.width, decoded.height)
+            val scaled = if (maxSide > 1280) {
+                val ratio = 1280f / maxSide.toFloat()
+                android.graphics.Bitmap.createScaledBitmap(
+                    decoded,
+                    (decoded.width * ratio).toInt().coerceAtLeast(1),
+                    (decoded.height * ratio).toInt().coerceAtLeast(1),
+                    true
+                )
+            } else {
+                decoded
+            }
+            outFile.outputStream().use { out ->
+                scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, out)
+            }
+            if (scaled !== decoded) scaled.recycle()
+            decoded.recycle()
+        } else {
+            outFile.writeBytes(rawBytes)
+        }
+        Uri.fromFile(outFile).toString()
+    }.getOrNull()
+
     /**
      * Decodes a real audio track into normalized amplitude buckets for the waveform canvas.
      * Samples up to [maxDecodeSeconds] so very long files stay snappy and memory-light.

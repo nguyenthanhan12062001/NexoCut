@@ -57,4 +57,9 @@ interface NexoCoreEngine {
         coverMimeType: String = "image/jpeg",
         coverBytes: ByteArray = ByteArray(0)
     ): Result<ByteArray>
+
+    fun buildMp4UdtaCoverBox(
+        coverMimeType: String = "image/jpeg",
+        coverBytes: ByteArray = ByteArray(0)
+    ): Result<ByteArray>
 }

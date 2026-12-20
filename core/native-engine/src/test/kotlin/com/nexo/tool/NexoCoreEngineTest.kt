@@ -147,4 +147,24 @@ class NexoCoreEngineTest {
         // Tail sample fades toward 0
         assertTrue(processed[1998] in 0..1000)
     }
+
+    @Test
+    fun `mp4 udta cover box builder emits valid covr atom for jpeg and png`() {
+        assertEquals(0, engine.buildMp4UdtaCoverBox("image/jpeg", ByteArray(0)).getOrThrow().size)
+
+        val stub = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xD9.toByte())
+        val jpegUdta = engine.buildMp4UdtaCoverBox("image/jpeg", stub).getOrThrow()
+        assertEquals(85 + stub.size, jpegUdta.size)
+        val ascii = String(jpegUdta, Charsets.ISO_8859_1)
+        assertTrue(ascii.contains("udta"))
+        assertTrue(ascii.contains("meta"))
+        assertTrue(ascii.contains("hdlr"))
+        assertTrue(ascii.contains("ilst"))
+        assertTrue(ascii.contains("covr"))
+        assertTrue(ascii.contains("data"))
+        assertEquals(13.toByte(), jpegUdta[80])
+
+        val pngUdta = engine.buildMp4UdtaCoverBox("image/png", stub).getOrThrow()
+        assertEquals(14.toByte(), pngUdta[80])
+    }
 }

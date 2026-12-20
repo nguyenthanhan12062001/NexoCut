@@ -69,6 +69,11 @@ class JniNativeBridge : NexoCoreEngine {
         toOrdinal: Int
     ): Boolean
 
+    private external fun nativeBuildMp4UdtaCoverBox(
+        coverMime: String,
+        coverBytes: ByteArray
+    ): ByteArray?
+
     override fun planUniformSplitTypeB(
         totalDurationMs: Long,
         segmentDurationMs: Long,
@@ -178,6 +183,21 @@ class JniNativeBridge : NexoCoreEngine {
         }.getOrElse {
             return Result.failure(EngineException(EngineErrorCode.NATIVE_UNAVAILABLE, it.message ?: "ID3 native build failed"))
         } ?: return Result.failure(EngineException(EngineErrorCode.NATIVE_UNAVAILABLE, "Native ID3 serializer returned null"))
+        return Result.success(bytes)
+    }
+
+    override fun buildMp4UdtaCoverBox(
+        coverMimeType: String,
+        coverBytes: ByteArray
+    ): Result<ByteArray> {
+        if (!isNativeLoaded) {
+            return reference.buildMp4UdtaCoverBox(coverMimeType, coverBytes)
+        }
+        val bytes = runCatching {
+            nativeBuildMp4UdtaCoverBox(coverMimeType, coverBytes)
+        }.getOrElse {
+            return Result.failure(EngineException(EngineErrorCode.NATIVE_UNAVAILABLE, it.message ?: "MP4 covr native build failed"))
+        } ?: return Result.failure(EngineException(EngineErrorCode.NATIVE_UNAVAILABLE, "Native MP4 covr builder returned null"))
         return Result.success(bytes)
     }
 

@@ -19,4 +19,12 @@ struct Id3TagPayload {
  */
 std::vector<uint8_t> BuildId3v23Tag(const Id3TagPayload& payload);
 
+/**
+ * Builds an ISO-BMFF / QuickTime `udta -> meta -> hdlr + ilst -> covr -> data` box for MP4 cover art.
+ */
+std::vector<uint8_t> BuildMp4UdtaCoverBox(
+    const std::string& coverMimeType,
+    const std::vector<uint8_t>& coverBytes
+);
+
 }  // namespace nexotool

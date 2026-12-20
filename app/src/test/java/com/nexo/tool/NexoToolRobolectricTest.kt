@@ -29,12 +29,12 @@ class NexoToolRobolectricTest {
     val composeRule = createComposeRule()
 
     @Test
-    fun `app identity matches NexoCut and com_nexo_tool v1_3_0`() {
+    fun `app identity matches NexoCut and com_nexo_tool v1_4_0`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         assertEquals("NexoCut", context.getString(R.string.app_name))
         assertEquals("com.nexo.tool", BuildConfig.APPLICATION_ID)
-        assertEquals("1.3.0", BuildConfig.VERSION_NAME)
-        assertEquals(4, BuildConfig.VERSION_CODE)
+        assertEquals("1.4.0", BuildConfig.VERSION_NAME)
+        assertEquals(5, BuildConfig.VERSION_CODE)
     }
 
     @Test
@@ -145,6 +145,14 @@ class NexoToolRobolectricTest {
         composeRule.onNodeWithTag("settings_list")
             .performScrollToNode(hasTestTag("settings_output_folder_card"))
         composeRule.onNodeWithTag("settings_output_folder_button").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("settings_list")
+            .performScrollToNode(hasTestTag("settings_video_cover_card"))
+        composeRule.onNodeWithTag("video_cover_mode_metadata").assertIsDisplayed()
+        composeRule.onNodeWithTag("video_cover_mode_intro_frame").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("video_cover_mode_metadata").performClick()
+        composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("settings_list")
             .performScrollToNode(hasTestTag("settings_about_card"))

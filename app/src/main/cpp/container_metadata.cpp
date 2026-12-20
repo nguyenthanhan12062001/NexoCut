@@ -69,4 +69,62 @@ std::vector<uint8_t> BuildId3v23Tag(const Id3TagPayload& payload) {
     return tag;
 }
 
+std::vector<uint8_t> BuildMp4UdtaCoverBox(
+    const std::string& coverMimeType,
+    const std::vector<uint8_t>& coverBytes
+) {
+    if (coverBytes.empty()) return {};
+
+    const bool isPng = coverMimeType.find("png") != std::string::npos ||
+                       coverMimeType.find("PNG") != std::string::npos;
+    const uint32_t dataType = isPng ? 14u : 13u;  // 13 = JPEG, 14 = PNG
+
+    const uint32_t dataSize = static_cast<uint32_t>(16 + coverBytes.size());
+    const uint32_t covrSize = 8u + dataSize;
+    const uint32_t ilstSize = 8u + covrSize;
+    const uint32_t hdlrSize = 33u;
+    const uint32_t metaSize = 12u + hdlrSize + ilstSize;
+    const uint32_t udtaSize = 8u + metaSize;
+
+    std::vector<uint8_t> out;
+    out.reserve(udtaSize);
+
+    auto appendTag = [&out](const char tag[4]) {
+        out.insert(out.end(), tag, tag + 4);
+    };
+
+    // udta box
+    AppendBigEndian32(out, udtaSize);
+    appendTag("udta");
+
+    // meta FullBox
+    AppendBigEndian32(out, metaSize);
+    appendTag("meta");
+    AppendBigEndian32(out, 0u);  // version + flags
+
+    // hdlr FullBox (33 bytes)
+    AppendBigEndian32(out, hdlrSize);
+    appendTag("hdlr");
+    AppendBigEndian32(out, 0u);  // version + flags
+    AppendBigEndian32(out, 0u);  // pre_defined
+    appendTag("mdir");
+    appendTag("appl");
+    AppendBigEndian32(out, 0u);
+    AppendBigEndian32(out, 0u);
+    out.push_back(0x00);         // empty C-string name
+
+    // ilst -> covr -> data
+    AppendBigEndian32(out, ilstSize);
+    appendTag("ilst");
+    AppendBigEndian32(out, covrSize);
+    appendTag("covr");
+    AppendBigEndian32(out, dataSize);
+    appendTag("data");
+    AppendBigEndian32(out, dataType);
+    AppendBigEndian32(out, 0u);  // locale
+    out.insert(out.end(), coverBytes.begin(), coverBytes.end());
+
+    return out;
+}
+
 }  // namespace nexotool

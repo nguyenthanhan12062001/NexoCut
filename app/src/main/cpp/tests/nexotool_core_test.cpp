@@ -161,6 +161,26 @@ void TestContainerMetadataId3() {
     EXPECT_TRUE(raw.find("APIC") != std::string::npos);
 }
 
+void TestContainerMetadataMp4Cover() {
+    EXPECT_TRUE(nexotool::BuildMp4UdtaCoverBox("image/jpeg", {}).empty());
+
+    const std::vector<uint8_t> jpegStub{0xFF, 0xD8, 0xFF, 0xE0, 0xFF, 0xD9};
+    const auto udtaJpeg = nexotool::BuildMp4UdtaCoverBox("image/jpeg", jpegStub);
+    EXPECT_EQ(static_cast<size_t>(85 + jpegStub.size()), udtaJpeg.size());
+    const std::string rawJpeg(udtaJpeg.begin(), udtaJpeg.end());
+    EXPECT_TRUE(rawJpeg.find("udta") != std::string::npos);
+    EXPECT_TRUE(rawJpeg.find("meta") != std::string::npos);
+    EXPECT_TRUE(rawJpeg.find("hdlr") != std::string::npos);
+    EXPECT_TRUE(rawJpeg.find("ilst") != std::string::npos);
+    EXPECT_TRUE(rawJpeg.find("covr") != std::string::npos);
+    EXPECT_TRUE(rawJpeg.find("data") != std::string::npos);
+    // Data box starts at offset 69; type indicator at 69 + 8..11 => byte 80 is 13 (JPEG)
+    EXPECT_EQ(static_cast<uint8_t>(13), udtaJpeg[80]);
+
+    const auto udtaPng = nexotool::BuildMp4UdtaCoverBox("image/png", jpegStub);
+    EXPECT_EQ(static_cast<uint8_t>(14), udtaPng[80]);
+}
+
 }  // namespace
 
 int main() {
@@ -170,6 +190,7 @@ int main() {
     TestBatchQueuePlanner();
     TestAudioDsp();
     TestContainerMetadataId3();
+    TestContainerMetadataMp4Cover();
 
     if (gFailureCount != 0) {
         std::cerr << gFailureCount << " test assertion(s) failed.\n";

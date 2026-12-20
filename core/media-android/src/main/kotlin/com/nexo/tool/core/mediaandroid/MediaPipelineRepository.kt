@@ -12,6 +12,7 @@ import com.nexo.tool.core.model.MediaSourceInfo
 import com.nexo.tool.core.model.MergeMediaKind
 import com.nexo.tool.core.model.MergePlan
 import com.nexo.tool.core.model.VideoCompressPlan
+import com.nexo.tool.core.model.VideoCoverEmbedMode
 import com.nexo.tool.core.model.VideoSegment
 import com.nexo.tool.core.nativeengine.NexoCoreEngine
 import kotlinx.coroutines.channels.awaitClose
@@ -30,6 +31,7 @@ interface MediaPipelineRepository {
     suspend fun inspectMedia(uriString: String): Result<MediaSourceInfo>
     suspend fun extractEmbeddedCover(uriString: String, cacheKey: String): String?
     suspend fun extractVideoFrame(uriString: String, timeUs: Long, fileName: String): String?
+    suspend fun cachePickedCoverImage(uriString: String, cacheKey: String): String? = null
     suspend fun loadWaveformPeaks(
         sourceFileName: String,
         buckets: Int = 58,
@@ -51,7 +53,8 @@ class DefaultMediaPipelineRepository(
     private val coreEngine: NexoCoreEngine,
     private val dispatchers: DispatcherProvider,
     private val appContext: Context? = null,
-    private val outputTreeUriProvider: () -> String? = { null }
+    private val outputTreeUriProvider: () -> String? = { null },
+    private val videoCoverEmbedModeProvider: () -> VideoCoverEmbedMode = { VideoCoverEmbedMode.MP4_METADATA_ATOM }
 ) : MediaPipelineRepository {
 
     override suspend fun inspectMedia(uriString: String): Result<MediaSourceInfo> =
@@ -72,6 +75,12 @@ class DefaultMediaPipelineRepository(
         withContext(dispatchers.io) {
             val ctx = appContext ?: return@withContext null
             RealMediaInspector.extractVideoFrameToCache(ctx, uriString, timeUs, fileName)
+        }
+
+    override suspend fun cachePickedCoverImage(uriString: String, cacheKey: String): String? =
+        withContext(dispatchers.io) {
+            val ctx = appContext ?: return@withContext null
+            RealMediaInspector.cachePickedCoverImage(ctx, uriString, cacheKey)
         }
 
     override suspend fun loadWaveformPeaks(
@@ -95,20 +104,23 @@ class DefaultMediaPipelineRepository(
         sourceUriString: String?,
         frameAccurate: Boolean
     ): List<ExportJob> = withContext(dispatchers.default) {
+        val embedMode = videoCoverEmbedModeProvider()
         segments.map { seg ->
             val pair = coreEngine.buildSegmentArtifactNames(baseFileName, seg.index, "mp4", "jpg")
+            val customCover = if (seg.cover.isCustomCover) seg.cover else CoverRef()
             ExportJob(
                 id = "vid_${baseFileName}_${seg.index}_${System.nanoTime()}",
                 fileName = pair.mediaFileName,
-                pairedCoverName = pair.coverFileName,
+                pairedCoverName = null,
                 mediaType = ExportMediaType.VIDEO_PART,
                 status = ExportJobStatus.QUEUED,
                 progressPercent = 0,
-                cover = seg.cover,
+                cover = customCover,
                 sourceUriString = sourceUriString,
                 exportStartMs = seg.exportStartMs,
                 exportEndMs = seg.exportEndMs,
-                frameAccurate = frameAccurate
+                frameAccurate = frameAccurate,
+                videoCoverEmbedMode = embedMode
             )
         }
     }
@@ -192,7 +204,7 @@ class DefaultMediaPipelineRepository(
             val workJob = launch(dispatchers.io) {
                 val customTreeUri = outputTreeUriProvider()
                 val result = when (job.mediaType) {
-                    ExportMediaType.VIDEO_PART -> RealMediaExporter.exportVideoSegment(ctx, job, customTreeUri) { pct ->
+                    ExportMediaType.VIDEO_PART -> RealMediaExporter.exportVideoSegment(ctx, coreEngine, job, customTreeUri) { pct ->
                         trySend(job.copy(status = ExportJobStatus.RUNNING, progressPercent = pct))
                     }
                     ExportMediaType.AUDIO_TRACK -> {

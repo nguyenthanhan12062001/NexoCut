@@ -1,6 +1,10 @@
 package com.nexo.tool.core.mediaandroid
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaExtractor
@@ -20,12 +24,15 @@ internal object FrameAccurateVideoTrimmer {
     private const val TIMEOUT_US = 10_000L
     private const val COPY_BUFFER_BYTES = 1024 * 1024
 
+    private const val INTRO_HOLD_DURATION_US = 500_000L
+
     fun exportSegment(
         context: Context,
         sourceUri: Uri,
         startUs: Long,
         endUs: Long,
         outFile: File,
+        coverIntroBitmap: Bitmap? = null,
         onProgress: (Int) -> Unit
     ) {
         if (outFile.exists()) outFile.delete()
@@ -94,6 +101,15 @@ internal object FrameAccurateVideoTrimmer {
             var firstFrameWritten = false
             var lastReported = 10
 
+            val introFrameCount = if (coverIntroBitmap != null) {
+                ((INTRO_HOLD_DURATION_US * fps) / 1_000_000L).toInt().coerceIn(2, 30)
+            } else {
+                0
+            }
+            val frameStepUs = (1_000_000L / fps.toLong()).coerceAtLeast(16_667L)
+            val ptsOffsetUs = introFrameCount.toLong() * frameStepUs
+            val totalOutSpanUs = (spanUs + ptsOffsetUs).coerceAtLeast(1_000L)
+
             fun drainEncoder(endOfStream: Boolean) {
                 if (endOfStream) encoder.signalEndOfInputStream()
                 while (true) {
@@ -116,7 +132,7 @@ internal object FrameAccurateVideoTrimmer {
                                 data.position(encInfo.offset)
                                 data.limit(encInfo.offset + encInfo.size)
                                 muxer.writeSampleData(muxVideoTrack, data, encInfo)
-                                val pct = (10 + ((encInfo.presentationTimeUs * 72L) / spanUs)).toInt()
+                                val pct = (10 + ((encInfo.presentationTimeUs * 72L) / totalOutSpanUs)).toInt()
                                     .coerceIn(10, 82)
                                 if (pct - lastReported >= 6) {
                                     lastReported = pct
@@ -130,6 +146,19 @@ internal object FrameAccurateVideoTrimmer {
                             }
                         }
                     }
+                }
+            }
+
+            if (coverIntroBitmap != null && introFrameCount > 0) {
+                val orientedCover = prepareCoverSurfaceBitmap(coverIntroBitmap, width, height, rotation)
+                try {
+                    for (i in 0 until introFrameCount) {
+                        firstFrameWritten = true
+                        blitter.drawBitmapFrame(orientedCover, i.toLong() * frameStepUs)
+                        drainEncoder(endOfStream = false)
+                    }
+                } finally {
+                    orientedCover.recycle()
                 }
             }
 
@@ -159,7 +188,7 @@ internal object FrameAccurateVideoTrimmer {
                         decoder.releaseOutputBuffer(decIdx, inRange)
                         if (inRange && blitter.awaitNewImage()) {
                             firstFrameWritten = true
-                            blitter.drawAndSwap((pts - startUs).coerceAtLeast(0L))
+                            blitter.drawAndSwap(ptsOffsetUs + (pts - startUs).coerceAtLeast(0L))
                         }
                         if (eos || pts > endUs) {
                             decoderDone = true
@@ -177,7 +206,7 @@ internal object FrameAccurateVideoTrimmer {
 
             require(firstFrameWritten) { "No frames found inside selected time range" }
             if (muxerStarted && srcAudioIdx >= 0 && muxAudioTrack >= 0) {
-                copyAudioInRange(audioExtractor, muxer, muxAudioTrack, startUs, endUs)
+                copyAudioInRange(audioExtractor, muxer, muxAudioTrack, startUs, endUs, ptsOffsetUs)
             }
             onProgress(90)
         } finally {
@@ -198,7 +227,8 @@ internal object FrameAccurateVideoTrimmer {
         muxer: MediaMuxer,
         dstTrack: Int,
         startUs: Long,
-        endUs: Long
+        endUs: Long,
+        ptsOffsetUs: Long = 0L
     ) {
         val buf = ByteBuffer.allocate(COPY_BUFFER_BYTES)
         val info = MediaCodec.BufferInfo()
@@ -212,11 +242,39 @@ internal object FrameAccurateVideoTrimmer {
             if (pts >= startUs) {
                 if (firstPts == Long.MIN_VALUE) firstPts = pts
                 info.size = size
-                info.presentationTimeUs = (pts - firstPts).coerceAtLeast(0L)
+                info.presentationTimeUs = ptsOffsetUs + (pts - firstPts).coerceAtLeast(0L)
                 info.flags = extractor.sampleFlags
                 muxer.writeSampleData(dstTrack, buf, info)
             }
             extractor.advance()
+        }
+    }
+
+    private fun prepareCoverSurfaceBitmap(
+        source: Bitmap,
+        dstWidth: Int,
+        dstHeight: Int,
+        videoRotationDeg: Int
+    ): Bitmap {
+        val rot = ((videoRotationDeg % 360) + 360) % 360
+        val visibleW = if (rot == 90 || rot == 270) dstHeight.toFloat() else dstWidth.toFloat()
+        val visibleH = if (rot == 90 || rot == 270) dstWidth.toFloat() else dstHeight.toFloat()
+        val scale = minOf(
+            visibleW / source.width.coerceAtLeast(1).toFloat(),
+            visibleH / source.height.coerceAtLeast(1).toFloat()
+        )
+        return Bitmap.createBitmap(dstWidth, dstHeight, Bitmap.Config.ARGB_8888).also { out ->
+            val canvas = Canvas(out)
+            canvas.drawColor(Color.BLACK)
+            canvas.translate(dstWidth / 2f, dstHeight / 2f)
+            if (rot != 0) canvas.rotate((-rot).toFloat())
+            canvas.scale(scale, scale)
+            canvas.drawBitmap(
+                source,
+                -source.width / 2f,
+                -source.height / 2f,
+                Paint(Paint.FILTER_BITMAP_FLAG)
+            )
         }
     }
 

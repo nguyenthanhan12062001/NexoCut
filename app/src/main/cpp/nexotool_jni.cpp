@@ -235,4 +235,37 @@ Java_com_nexo_tool_core_nativeengine_JniNativeBridge_nativeCanTransitionJobState
     return nexotool::CanTransitionJobState(fromState, toState) ? JNI_TRUE : JNI_FALSE;
 }
 
+JNIEXPORT jbyteArray JNICALL
+Java_com_nexo_tool_core_nativeengine_JniNativeBridge_nativeBuildMp4UdtaCoverBox(
+    JNIEnv* env,
+    jobject /*thiz*/,
+    jstring coverMime,
+    jbyteArray coverBytes
+) {
+    std::string mime;
+    if (coverMime != nullptr) {
+        const char* chars = env->GetStringUTFChars(coverMime, nullptr);
+        if (chars != nullptr) {
+            mime.assign(chars);
+            env->ReleaseStringUTFChars(coverMime, chars);
+        }
+    }
+
+    std::vector<uint8_t> bytes;
+    if (coverBytes != nullptr) {
+        const jsize len = env->GetArrayLength(coverBytes);
+        if (len > 0) {
+            bytes.resize(static_cast<size_t>(len));
+            env->GetByteArrayRegion(coverBytes, 0, len, reinterpret_cast<jbyte*>(bytes.data()));
+        }
+    }
+
+    const auto box = nexotool::BuildMp4UdtaCoverBox(mime, bytes);
+    jbyteArray out = env->NewByteArray(static_cast<jsize>(box.size()));
+    if (out != nullptr && !box.empty()) {
+        env->SetByteArrayRegion(out, 0, static_cast<jsize>(box.size()), reinterpret_cast<const jbyte*>(box.data()));
+    }
+    return out;
+}
+
 }  // extern "C"

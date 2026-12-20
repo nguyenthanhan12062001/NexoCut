@@ -232,4 +232,18 @@
     <string name="export_notification_channel_desc">Shows live notifications while NexoCut exports or compresses media in the background</string>
     <string name="export_notification_title">Processing %1$d media jobs</string>
     <string name="export_notification_body">%1$s • %2$d%%</string>
+    <string name="settings_video_cover_title">Video cover insertion mode</string>
+    <string name="settings_video_cover_subtitle">Choose how cover images are embedded into exported .mp4 clips</string>
+    <string name="settings_video_cover_default_badge">Default</string>
+    <string name="settings_video_cover_option_atom_title">Embed MP4 Metadata (covr)</string>
+    <string name="settings_video_cover_option_atom_subtitle">Writes cover art directly into the .mp4 container atom while keeping fast lossless split speed</string>
+    <string name="settings_video_cover_option_frame_title">Prepend Video Intro Frame</string>
+    <string name="settings_video_cover_option_frame_subtitle">Renders cover art as a 0.5s opening H.264/AVC frame so every player shows the cover immediately</string>
+    <string name="settings_video_cover_saved_snackbar">Video cover mode set to: %1$s</string>
+    <string name="splitter_batch_cover_title">Batch cover art</string>
+    <string name="splitter_batch_cover_subtitle_empty">Pick one image to apply across all %1$d segments</string>
+    <string name="splitter_batch_cover_subtitle_active">Applied to all %1$d segments • Tap to change</string>
+    <string name="splitter_batch_cover_pick">Pick cover</string>
+    <string name="splitter_batch_cover_applied">Applied cover art to all %1$d segments</string>
+    <string name="splitter_segment_custom_cover_badge">Custom cover</string>
 </resources>

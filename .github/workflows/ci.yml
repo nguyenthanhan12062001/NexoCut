@@ -37,4 +37,4 @@ jobs:
         run: ./gradlew :app:verifyAppVersion :app:verifyWorkflowLifecycle -Pnexotool.requireGitHistory=true
 
       - name: Run JVM unit and Robolectric tests
-        run: ./gradlew :app:testDebugUnitTest
+        run: ./gradlew :core:native-engine:test :app:testDebugUnitTest

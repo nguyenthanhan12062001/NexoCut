@@ -24,4 +24,23 @@ dependencyResolutionManagement {
 
 rootProject.name = "NexoCut"
 
-include(":app")
+include(
+  ":app",
+  ":core:model",
+  ":core:common",
+  ":core:native-engine",
+  ":core:media-android",
+  ":core:ui",
+  ":feature:studio:api",
+  ":feature:studio:impl",
+  ":feature:videosplitter:api",
+  ":feature:videosplitter:impl",
+  ":feature:audiostudio:api",
+  ":feature:audiostudio:impl",
+  ":feature:exportqueue:api",
+  ":feature:exportqueue:impl",
+  ":feature:presets:api",
+  ":feature:presets:impl",
+  ":feature:settings:api",
+  ":feature:settings:impl"
+)

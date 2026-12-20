@@ -100,6 +100,24 @@ googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.W
 // Some unused dependencies are commented out below instead of being removed.
 // This makes it easy to add them back in the future if needed.
 dependencies {
+  implementation(project(":core:model"))
+  implementation(project(":core:common"))
+  implementation(project(":core:native-engine"))
+  implementation(project(":core:media-android"))
+  implementation(project(":core:ui"))
+  implementation(project(":feature:studio:api"))
+  implementation(project(":feature:studio:impl"))
+  implementation(project(":feature:videosplitter:api"))
+  implementation(project(":feature:videosplitter:impl"))
+  implementation(project(":feature:audiostudio:api"))
+  implementation(project(":feature:audiostudio:impl"))
+  implementation(project(":feature:exportqueue:api"))
+  implementation(project(":feature:exportqueue:impl"))
+  implementation(project(":feature:presets:api"))
+  implementation(project(":feature:presets:impl"))
+  implementation(project(":feature:settings:api"))
+  implementation(project(":feature:settings:impl"))
+
   implementation(platform(libs.androidx.compose.bom))
   implementation(platform(libs.firebase.bom))
   // implementation(libs.accompanist.permissions)

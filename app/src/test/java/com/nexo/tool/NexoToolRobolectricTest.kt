@@ -3,11 +3,13 @@ package com.nexo.tool
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ApplicationProvider
 import com.example.BuildConfig
 import com.example.R
@@ -31,8 +33,8 @@ class NexoToolRobolectricTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         assertEquals("NexoCut", context.getString(R.string.app_name))
         assertEquals("com.nexo.tool", BuildConfig.APPLICATION_ID)
-        assertEquals("1.0.0", BuildConfig.VERSION_NAME)
-        assertEquals(1, BuildConfig.VERSION_CODE)
+        assertEquals("1.1.0", BuildConfig.VERSION_NAME)
+        assertEquals(2, BuildConfig.VERSION_CODE)
     }
 
     @Test
@@ -72,5 +74,55 @@ class NexoToolRobolectricTest {
         composeRule.onNodeWithTag("nav_queue_tab").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("export_queue_screen").assertIsDisplayed()
+    }
+
+    @Test
+    fun `open settings verify author switch theme and change language to english`() {
+        composeRule.setContent { NexoToolApp() }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("studio_settings_button").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("settings_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("theme_mode_light").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("theme_mode_system").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("settings_list")
+            .performScrollToNode(hasTestTag("settings_output_folder_card"))
+        composeRule.onNodeWithTag("settings_output_folder_button").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("settings_list")
+            .performScrollToNode(hasTestTag("settings_about_card"))
+        composeRule.onNodeWithTag("settings_author_name").assertTextEquals("Nguyen Thanh An")
+
+        composeRule.onNodeWithTag("settings_list")
+            .performScrollToNode(hasTestTag("settings_language_row"))
+        composeRule.onNodeWithTag("settings_language_row").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("language_picker_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("language_picker_list")
+            .performScrollToNode(hasTestTag("language_option_en"))
+        composeRule.onNodeWithTag("language_option_en").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Language").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("language_picker_back_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Settings").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("settings_list")
+            .performScrollToNode(hasTestTag("settings_language_row"))
+        composeRule.onNodeWithTag("settings_language_row").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("language_picker_list")
+            .performScrollToNode(hasTestTag("language_option_vi"))
+        composeRule.onNodeWithTag("language_option_vi").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Ngôn ngữ").assertIsDisplayed()
     }
 }

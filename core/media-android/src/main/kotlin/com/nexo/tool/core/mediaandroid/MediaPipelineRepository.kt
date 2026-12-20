@@ -1,0 +1,196 @@
+package com.nexo.tool.core.mediaandroid
+
+import android.content.Context
+import com.nexo.tool.core.common.DispatcherProvider
+import com.nexo.tool.core.model.AudioTrimPlan
+import com.nexo.tool.core.model.CoverRef
+import com.nexo.tool.core.model.CoverSourceKind
+import com.nexo.tool.core.model.ExportJob
+import com.nexo.tool.core.model.ExportJobStatus
+import com.nexo.tool.core.model.ExportMediaType
+import com.nexo.tool.core.model.MediaSourceInfo
+import com.nexo.tool.core.model.VideoSegment
+import com.nexo.tool.core.nativeengine.NexoCoreEngine
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Android media processing boundary using ContentResolver, MediaMetadataRetriever,
+ * MediaExtractor, MediaMuxer, and MediaCodec strictly off the Main thread.
+ */
+interface MediaPipelineRepository {
+    suspend fun inspectMedia(uriString: String): Result<MediaSourceInfo>
+    suspend fun extractEmbeddedCover(uriString: String, cacheKey: String): String?
+    suspend fun extractVideoFrame(uriString: String, timeUs: Long, fileName: String): String?
+    suspend fun loadWaveformPeaks(
+        sourceFileName: String,
+        buckets: Int = 58,
+        sourceUriString: String? = null
+    ): List<Float>
+    suspend fun buildVideoBatchJobs(
+        baseFileName: String,
+        segments: List<VideoSegment>,
+        sourceUriString: String? = null
+    ): List<ExportJob>
+    suspend fun buildAudioExportJob(plan: AudioTrimPlan): ExportJob
+    fun processJobProgress(job: ExportJob): Flow<ExportJob>
+}
+
+class DefaultMediaPipelineRepository(
+    private val coreEngine: NexoCoreEngine,
+    private val dispatchers: DispatcherProvider,
+    private val appContext: Context? = null,
+    private val outputTreeUriProvider: () -> String? = { null }
+) : MediaPipelineRepository {
+
+    override suspend fun inspectMedia(uriString: String): Result<MediaSourceInfo> =
+        withContext(dispatchers.io) {
+            val ctx = appContext ?: return@withContext Result.failure(
+                IllegalStateException("Android Context is required to inspect media files")
+            )
+            RealMediaInspector.inspectMedia(ctx, uriString)
+        }
+
+    override suspend fun extractEmbeddedCover(uriString: String, cacheKey: String): String? =
+        withContext(dispatchers.io) {
+            val ctx = appContext ?: return@withContext null
+            RealMediaInspector.extractEmbeddedCoverToCache(ctx, uriString, cacheKey)
+        }
+
+    override suspend fun extractVideoFrame(uriString: String, timeUs: Long, fileName: String): String? =
+        withContext(dispatchers.io) {
+            val ctx = appContext ?: return@withContext null
+            RealMediaInspector.extractVideoFrameToCache(ctx, uriString, timeUs, fileName)
+        }
+
+    override suspend fun loadWaveformPeaks(
+        sourceFileName: String,
+        buckets: Int,
+        sourceUriString: String?
+    ): List<Float> = withContext(dispatchers.io) {
+        val ctx = appContext
+        if (ctx != null && !sourceUriString.isNullOrBlank()) {
+            RealMediaInspector.extractWaveformPeaks(ctx, sourceUriString, buckets)
+                .getOrNull()
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { return@withContext it }
+        }
+        // Fallback procedural envelope only when no real file is picked yet
+        val seed = sourceFileName.hashCode().toLong()
+        List(buckets.coerceAtLeast(16)) { index ->
+            val phase = (index * 0.43) + ((seed and 0xFF) * 0.01)
+            val envelope = 0.25f + 0.72f * kotlin.math.abs(kotlin.math.sin(phase)).toFloat()
+            val harmonic = 0.15f * kotlin.math.cos(index * 1.17).toFloat()
+            (envelope + harmonic).coerceIn(0.14f, 1.0f)
+        }
+    }
+
+    override suspend fun buildVideoBatchJobs(
+        baseFileName: String,
+        segments: List<VideoSegment>,
+        sourceUriString: String?
+    ): List<ExportJob> = withContext(dispatchers.default) {
+        segments.map { seg ->
+            val pair = coreEngine.buildSegmentArtifactNames(baseFileName, seg.index, "mp4", "jpg")
+            ExportJob(
+                id = "vid_${baseFileName}_${seg.index}_${System.nanoTime()}",
+                fileName = pair.mediaFileName,
+                pairedCoverName = pair.coverFileName,
+                mediaType = ExportMediaType.VIDEO_PART,
+                status = ExportJobStatus.QUEUED,
+                progressPercent = 0,
+                cover = seg.cover,
+                sourceUriString = sourceUriString,
+                exportStartMs = seg.exportStartMs,
+                exportEndMs = seg.exportEndMs
+            )
+        }
+    }
+
+    override suspend fun buildAudioExportJob(plan: AudioTrimPlan): ExportJob =
+        withContext(dispatchers.default) {
+            val ext = plan.outputFormat.extension
+            val stem = plan.sourceFileName.substringBeforeLast('.').ifBlank { "audio_edit" }
+            val safeId3 = plan.id3.copy(
+                cover = if (plan.id3.cover.hasImage) plan.id3.cover else CoverRef(CoverSourceKind.SAMPLE_CAT)
+            )
+            ExportJob(
+                id = "aud_${stem}_${System.nanoTime()}",
+                fileName = "${stem}_export.$ext",
+                pairedCoverName = if (ext == "mp3") null else "${stem}_cover.jpg",
+                mediaType = ExportMediaType.AUDIO_TRACK,
+                status = ExportJobStatus.QUEUED,
+                progressPercent = 0,
+                cover = safeId3.cover,
+                sourceUriString = plan.sourceUriString,
+                exportStartMs = plan.trimStartMs,
+                exportEndMs = plan.trimEndMs,
+                audioTrimPlan = plan.copy(id3 = safeId3)
+            )
+        }
+
+    override fun processJobProgress(job: ExportJob): Flow<ExportJob> {
+        val ctx = appContext
+        if (ctx == null || job.sourceUriString.isNullOrBlank()) {
+            return flow {
+                emit(
+                    job.copy(
+                        status = ExportJobStatus.FAILED,
+                        progressPercent = 0,
+                        errorMessage = "No media file selected. Pick a real video or audio file first."
+                    )
+                )
+            }
+        }
+
+        return callbackFlow {
+            trySend(job.copy(status = ExportJobStatus.RUNNING, progressPercent = 5, errorMessage = null))
+            val workJob = launch(dispatchers.io) {
+                val customTreeUri = outputTreeUriProvider()
+                val result = when (job.mediaType) {
+                    ExportMediaType.VIDEO_PART -> RealMediaExporter.exportVideoSegment(ctx, job, customTreeUri) { pct ->
+                        trySend(job.copy(status = ExportJobStatus.RUNNING, progressPercent = pct))
+                    }
+                    ExportMediaType.AUDIO_TRACK -> {
+                        val plan = job.audioTrimPlan
+                        if (plan == null) {
+                            Result.failure(IllegalStateException("Missing audio trim plan"))
+                        } else {
+                            RealMediaExporter.exportAudioTrack(ctx, coreEngine, job, plan, customTreeUri) { pct ->
+                                trySend(job.copy(status = ExportJobStatus.RUNNING, progressPercent = pct))
+                            }
+                        }
+                    }
+                }
+                result.fold(
+                    onSuccess = { exported ->
+                        trySend(
+                            job.copy(
+                                status = ExportJobStatus.COMPLETED,
+                                progressPercent = 100,
+                                fileName = exported.displayName,
+                                outputPath = exported.location,
+                                errorMessage = null
+                            )
+                        )
+                    },
+                    onFailure = { err ->
+                        trySend(
+                            job.copy(
+                                status = ExportJobStatus.FAILED,
+                                errorMessage = err.message ?: "Export failed"
+                            )
+                        )
+                    }
+                )
+                close()
+            }
+            awaitClose { workJob.cancel() }
+        }.flowOn(dispatchers.io)
+    }
+}

@@ -55,7 +55,7 @@ jobs:
         run: ./gradlew :app:verifyAppVersion -Pnexotool.versionChannel=${{ inputs.channel }} -Pnexotool.requireGitHistory=true
 
       - name: Run unit and Robolectric tests
-        run: ./gradlew :app:testDebugUnitTest -Pnexotool.versionChannel=${{ inputs.channel }}
+        run: ./gradlew :core:native-engine:test :app:testDebugUnitTest -Pnexotool.versionChannel=${{ inputs.channel }}
 
       - name: Build signed APK and AAB
         run: |

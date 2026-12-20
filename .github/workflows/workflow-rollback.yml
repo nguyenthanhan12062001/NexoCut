@@ -1,0 +1,52 @@
+name: "Workflow — Independent Rollback"
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_ref:
+        description: "Commit SHA or workflow milestone tag (e.g. wf/v1.0.0) to restore"
+        required: true
+        type: string
+      create_branch:
+        description: "Create a rollback branch without modifying app source or existing tags"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: workflow-rollback
+  cancel-in-progress: false
+
+jobs:
+  rollback_plan:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout full Git history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Compute workflow-only rollback diff (dry run)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/versioning/workflow_manager.py rollback --target "${{ inputs.target_ref }}"
+
+      - name: Apply rollback on isolated branch (optional)
+        if: ${{ inputs.create_branch }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          BRANCH="workflow-rollback/$(date -u +%Y%m%d%H%M%S)"
+          git checkout -b "${BRANCH}"
+          python3 scripts/versioning/workflow_manager.py rollback --target "${{ inputs.target_ref }}" --apply
+          git add .github/workflows/ .github/actions/ .github/workflow-version.json scripts/versioning/
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git commit -m "ci(rollback): restore workflows to ${{ inputs.target_ref }}"
+          git push origin "${BRANCH}"
+          echo "Rollback branch pushed: ${BRANCH}. Open a PR to apply without touching app source or tags."

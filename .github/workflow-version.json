@@ -1,0 +1,88 @@
+{
+  "schemaVersion": 1,
+  "workflowSystemVersion": "1.0.0",
+  "tagPrefix": "wf/v",
+  "milestoneTag": "wf/v1.0.0",
+  "status": "active",
+  "lastUpdated": "2026-12-19",
+  "changePolicy": {
+    "patch": "Sửa lỗi nhỏ, tinh chỉnh timeout, comment, hoặc cập nhật thông điệp log không đổi input/output/permissions/job graph.",
+    "minor": "Bổ sung job/step/action tương thích ngược, không phá vỡ hợp đồng đầu vào/đầu ra hoặc permissions hiện hữu.",
+    "major": "Thay đổi phá vỡ tương thích: đổi input/output của reusable workflow, đổi permissions/secrets, đổi quy trình phát hành hoặc rollback."
+  },
+  "trackedPaths": [
+    ".github/workflows/",
+    ".github/actions/",
+    ".github/workflow-version.json",
+    "scripts/versioning/"
+  ],
+  "allowedSecrets": [
+    "RELEASE_KEYSTORE_BASE64",
+    "RELEASE_STORE_PASSWORD",
+    "RELEASE_KEY_PASSWORD",
+    "RELEASE_KEY_ALIAS",
+    "GITHUB_TOKEN"
+  ],
+  "requiredReleaseSecrets": [
+    "RELEASE_KEYSTORE_BASE64",
+    "RELEASE_STORE_PASSWORD",
+    "RELEASE_KEY_PASSWORD",
+    "RELEASE_KEY_ALIAS"
+  ],
+  "expectedKeyAlias": "upload",
+  "workflows": [
+    {
+      "file": ".github/workflows/ci.yml",
+      "role": "ci",
+      "mutatesRelease": false,
+      "requiresFullHistory": true
+    },
+    {
+      "file": ".github/workflows/workflow-lint.yml",
+      "role": "workflow-validation",
+      "mutatesRelease": false,
+      "requiresFullHistory": true
+    },
+    {
+      "file": ".github/workflows/reusable-validate.yml",
+      "role": "reusable-validation",
+      "mutatesRelease": false,
+      "requiresFullHistory": true
+    },
+    {
+      "file": ".github/workflows/reusable-build.yml",
+      "role": "reusable-build",
+      "mutatesRelease": false,
+      "requiresFullHistory": true
+    },
+    {
+      "file": ".github/workflows/release-beta.yml",
+      "role": "release-beta",
+      "mutatesRelease": true,
+      "requiresFullHistory": true,
+      "requiresConcurrency": true
+    },
+    {
+      "file": ".github/workflows/release-stable.yml",
+      "role": "release-stable",
+      "mutatesRelease": true,
+      "requiresFullHistory": true,
+      "requiresConcurrency": true
+    },
+    {
+      "file": ".github/workflows/workflow-rollback.yml",
+      "role": "rollback",
+      "mutatesRelease": false,
+      "requiresFullHistory": true
+    }
+  ],
+  "milestones": [
+    {
+      "version": "1.0.0",
+      "tag": "wf/v1.0.0",
+      "level": "major",
+      "date": "2026-12-19",
+      "summary": "Khởi tạo hệ thống vòng đời Workflow GitHub độc lập với phiên bản ứng dụng: validation, reusable build/validate, release Beta/Stable tách biệt, provenance và rollback độc lập."
+    }
+  ]
+}

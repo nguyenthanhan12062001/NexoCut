@@ -1,0 +1,40 @@
+name: "CI — Verify & Test"
+
+on:
+  push:
+    branches: ["main", "master", "develop"]
+  pull_request:
+    branches: ["main", "master", "develop"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    uses: ./.github/workflows/reusable-validate.yml
+    with:
+      channel: "stable"
+      check_tag_absent: false
+
+  test:
+    needs: validate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout full Git history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Setup Android Toolchain
+        uses: ./.github/actions/setup-android-toolchain
+
+      - name: Run versioning and workflow validation via Gradle
+        run: ./gradlew :app:verifyAppVersion :app:verifyWorkflowLifecycle -Pnexotool.requireGitHistory=true
+
+      - name: Run JVM unit and Robolectric tests
+        run: ./gradlew :app:testDebugUnitTest

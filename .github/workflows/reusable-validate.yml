@@ -1,0 +1,79 @@
+name: "Reusable — Validate Version & Workflow Lifecycle"
+
+on:
+  workflow_call:
+    inputs:
+      channel:
+        description: "Target app channel to validate (stable or beta)"
+        required: false
+        type: string
+        default: "stable"
+      check_tag_absent:
+        description: "Fail if releaseTag already exists in Git (use before creating a new release)"
+        required: false
+        type: boolean
+        default: false
+    outputs:
+      version_name:
+        description: "Resolved app versionName"
+        value: ${{ jobs.validate.outputs.version_name }}
+      version_code:
+        description: "Resolved app versionCode"
+        value: ${{ jobs.validate.outputs.version_code }}
+      release_tag:
+        description: "Resolved app release tag"
+        value: ${{ jobs.validate.outputs.release_tag }}
+      workflow_version:
+        description: "Current workflow system version"
+        value: ${{ jobs.validate.outputs.workflow_version }}
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    outputs:
+      version_name: ${{ steps.meta.outputs.version_name }}
+      version_code: ${{ steps.meta.outputs.version_code }}
+      release_tag: ${{ steps.meta.outputs.release_tag }}
+      workflow_version: ${{ steps.meta.outputs.workflow_version }}
+    steps:
+      - name: Checkout full Git history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Validate app version.json against Git history and tags
+        shell: bash
+        run: |
+          set -euo pipefail
+          EXTRA_ARGS=()
+          if [[ "${{ inputs.check_tag_absent }}" == "true" ]]; then
+            EXTRA_ARGS+=(--check-tag-absent)
+          fi
+          python3 scripts/versioning/version_manager.py validate \
+            --require-git \
+            --channel "${{ inputs.channel }}" \
+            "${EXTRA_ARGS[@]}"
+
+      - name: Validate workflow lifecycle metadata and YAML DAG
+        shell: bash
+        run: |
+          python3 scripts/versioning/workflow_manager.py validate
+
+      - name: Resolve version and workflow outputs
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          RESOLVED="$(python3 scripts/versioning/version_manager.py resolve --channel '${{ inputs.channel }}')"
+          VERSION_NAME="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["versionName"])' "${RESOLVED}")"
+          VERSION_CODE="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["versionCode"])' "${RESOLVED}")"
+          RELEASE_TAG="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["releaseTag"])' "${RESOLVED}")"
+          WF_VER="$(python3 -c 'import json; print(json.load(open(".github/workflow-version.json"))["workflowSystemVersion"])')"
+          echo "version_name=${VERSION_NAME}" >> "${GITHUB_OUTPUT}"
+          echo "version_code=${VERSION_CODE}" >> "${GITHUB_OUTPUT}"
+          echo "release_tag=${RELEASE_TAG}" >> "${GITHUB_OUTPUT}"
+          echo "workflow_version=${WF_VER}" >> "${GITHUB_OUTPUT}"

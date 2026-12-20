@@ -1,0 +1,216 @@
+import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import groovy.json.JsonSlurper
+import javax.inject.Inject
+import org.gradle.process.ExecOperations
+
+plugins {
+  alias(libs.plugins.android.application)
+  alias(libs.plugins.kotlin.compose)
+  alias(libs.plugins.google.devtools.ksp)
+  alias(libs.plugins.secrets)
+  alias(libs.plugins.google.services)
+}
+
+val versionChannelProp = providers.gradleProperty("nexotool.versionChannel").orElse("stable")
+val requireGitHistoryProp = providers.gradleProperty("nexotool.requireGitHistory").orElse("true")
+
+@Suppress("UNCHECKED_CAST")
+val resolvedAppVersion: Map<String, Any> = run {
+  val versionFile = rootProject.layout.projectDirectory.file("version.json").asFile
+  val parsed = JsonSlurper().parse(versionFile) as Map<String, Any>
+  val channels = parsed["channels"] as Map<String, Any>
+  val targetChannel = versionChannelProp.get()
+  val ch = channels[targetChannel] as? Map<String, Any>
+    ?: error("Unknown nexotool.versionChannel='$targetChannel'. Expected 'stable' or 'beta'.")
+  ch
+}
+
+android {
+  namespace = "com.example"
+  compileSdk { version = release(37) { minorApiLevel = 0 } }
+
+  defaultConfig {
+    applicationId = "com.nexo.tool"
+    minSdk = 24
+    targetSdk = 37
+    versionCode = (resolvedAppVersion["versionCode"] as Number).toInt()
+    versionName = resolvedAppVersion["versionName"].toString()
+
+    testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+  }
+
+  // Do not remove or modify these signingConfigs. They are necessary for building, installing,
+  // and updating Android apps in AI Studio.
+  signingConfigs {
+    create("release") {
+      val keystorePath = System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks"
+      storeFile = file(keystorePath)
+      storePassword = System.getenv("STORE_PASSWORD")
+      keyAlias = "upload"
+      keyPassword = System.getenv("KEY_PASSWORD")
+    }
+    create("debugConfig") {
+      storeFile = file("${rootDir}/debug.keystore")
+      storePassword = "android"
+      keyAlias = "androiddebugkey"
+      keyPassword = "android"
+    }
+  }
+
+  buildTypes {
+    release {
+      isCrunchPngs = false
+      isMinifyEnabled = false
+      proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+      // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
+      // AI Studio.
+      signingConfig = signingConfigs.getByName("release")
+    }
+    debug {
+      // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
+      // AI Studio.
+      signingConfig = signingConfigs.getByName("debugConfig")
+    }
+  }
+  compileOptions {
+    sourceCompatibility = JavaVersion.VERSION_11
+    targetCompatibility = JavaVersion.VERSION_11
+  }
+  buildFeatures {
+    compose = true
+    buildConfig = true
+  }
+  testOptions { unitTests { isIncludeAndroidResources = true } }
+  dependenciesInfo {
+    includeInApk = false
+    includeInBundle = true
+  }
+}
+
+// Configure the Secrets Gradle Plugin to use .env and .env.example files
+// to match the convention used in Web projects.
+secrets {
+  propertiesFileName = ".env"
+  defaultPropertiesFileName = ".env.example"
+  ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
+}
+
+googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
+
+// Some unused dependencies are commented out below instead of being removed.
+// This makes it easy to add them back in the future if needed.
+dependencies {
+  implementation(platform(libs.androidx.compose.bom))
+  implementation(platform(libs.firebase.bom))
+  // implementation(libs.accompanist.permissions)
+  implementation(libs.androidx.activity.compose)
+  // implementation(libs.androidx.camera.camera2)
+  // implementation(libs.androidx.camera.core)
+  // implementation(libs.androidx.camera.lifecycle)
+  // implementation(libs.androidx.camera.view)
+  implementation(libs.androidx.compose.material.icons.core)
+  implementation(libs.androidx.compose.material.icons.extended)
+  implementation(libs.androidx.compose.material3)
+  implementation(libs.androidx.compose.ui)
+  implementation(libs.androidx.compose.ui.graphics)
+  implementation(libs.androidx.compose.ui.tooling.preview)
+  implementation(libs.androidx.core.ktx)
+  // implementation(libs.androidx.datastore.preferences)
+  implementation(libs.androidx.lifecycle.runtime.compose)
+  implementation(libs.androidx.lifecycle.runtime.ktx)
+  implementation(libs.androidx.lifecycle.viewmodel.compose)
+  // implementation(libs.androidx.navigation.compose)
+  implementation(libs.androidx.room.ktx)
+  implementation(libs.androidx.room.runtime)
+  // implementation(libs.coil.compose)
+  implementation(libs.converter.moshi)
+  implementation(libs.firebase.ai)
+  // Uncomment to use Firestore:
+  // implementation(libs.firebase.firestore)
+
+  // Uncomment ALL FOUR of the following dependencies together to use Firebase Auth and Google
+  // Sign-In via Credential Manager:
+  // implementation(libs.firebase.auth)
+  // implementation(libs.androidx.credentials)
+  // implementation(libs.androidx.credentials.play.services)
+  // implementation(libs.googleid)
+  implementation(libs.firebase.appcheck.recaptcha)
+  implementation(libs.firebase.appcheck.debug)
+  implementation(libs.kotlinx.coroutines.android)
+  implementation(libs.kotlinx.coroutines.core)
+  implementation(libs.logging.interceptor)
+  implementation(libs.moshi.kotlin)
+  implementation(libs.okhttp)
+  // implementation(libs.play.services.location)
+  implementation(libs.retrofit)
+  testImplementation(libs.androidx.compose.ui.test.junit4)
+  testImplementation(libs.androidx.core)
+  testImplementation(libs.androidx.junit)
+  testImplementation(libs.junit)
+  testImplementation(libs.kotlinx.coroutines.test)
+  testImplementation(libs.robolectric)
+  androidTestImplementation(platform(libs.androidx.compose.bom))
+  androidTestImplementation(libs.androidx.compose.ui.test.junit4)
+  androidTestImplementation(libs.androidx.espresso.core)
+  androidTestImplementation(libs.androidx.junit)
+  androidTestImplementation(libs.androidx.runner)
+  debugImplementation(libs.androidx.compose.ui.test.manifest)
+  debugImplementation(libs.androidx.compose.ui.tooling)
+  "ksp"(libs.androidx.room.compiler)
+  "ksp"(libs.moshi.kotlin.codegen)
+}
+
+abstract class PythonLifecycleTask @Inject constructor(
+  private val execOperations: ExecOperations
+) : DefaultTask() {
+  @get:Input
+  abstract val scriptPath: Property<String>
+
+  @get:Input
+  abstract val scriptArgs: ListProperty<String>
+
+  @get:Input
+  abstract val repoRootPath: Property<String>
+
+  @TaskAction
+  fun execute() {
+    execOperations.exec {
+      workingDir = File(repoRootPath.get())
+      commandLine = listOf("python3", scriptPath.get()) + scriptArgs.get()
+    }
+  }
+}
+
+val rootDirPath: String = rootProject.layout.projectDirectory.asFile.absolutePath
+
+tasks.register<PythonLifecycleTask>("verifyAppVersion") {
+  group = "versioning"
+  description = "Validates version.json against Git history and release tags."
+  repoRootPath.set(rootDirPath)
+  scriptPath.set("scripts/versioning/version_manager.py")
+  val channel = versionChannelProp.get()
+  val reqGit = requireGitHistoryProp.get().toBoolean()
+  val gitFlag = if (reqGit) "--require-git" else "--allow-no-git"
+  scriptArgs.set(listOf("validate", gitFlag, "--channel", channel))
+}
+
+tasks.register<PythonLifecycleTask>("generateChangelogs") {
+  group = "versioning"
+  description = "Generates separate Stable and Beta Markdown changelogs from version.json."
+  repoRootPath.set(rootDirPath)
+  scriptPath.set("scripts/versioning/version_manager.py")
+  scriptArgs.set(listOf("changelog", "--channel", "all", "--output-dir", "docs/releases"))
+}
+
+tasks.register<PythonLifecycleTask>("verifyWorkflowLifecycle") {
+  group = "verification"
+  description = "Validates GitHub workflows YAML syntax, job DAG, permissions, secrets, and metadata."
+  repoRootPath.set(rootDirPath)
+  scriptPath.set("scripts/versioning/workflow_manager.py")
+  scriptArgs.set(listOf("validate"))
+}
+
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+  dependsOn("verifyAppVersion")
+}
+

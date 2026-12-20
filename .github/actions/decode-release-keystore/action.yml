@@ -1,0 +1,46 @@
+name: "Decode Release Keystore"
+description: "Validates and decodes the 4 GitHub Secrets into runner-temp signing env vars matching app/build.gradle.kts."
+inputs:
+  keystore-base64:
+    description: "Value of RELEASE_KEYSTORE_BASE64"
+    required: true
+  store-password:
+    description: "Value of RELEASE_STORE_PASSWORD"
+    required: true
+  key-password:
+    description: "Value of RELEASE_KEY_PASSWORD"
+    required: true
+  key-alias:
+    description: "Value of RELEASE_KEY_ALIAS (must be 'upload')"
+    required: true
+outputs:
+  keystore-path:
+    description: "Path to temporary decoded keystore file"
+    value: ${{ steps.decode.outputs.keystore-path }}
+runs:
+  using: "composite"
+  steps:
+    - name: Validate and decode keystore
+      id: decode
+      shell: bash
+      env:
+        KEYSTORE_B64: ${{ inputs.keystore-base64 }}
+        STORE_PWD: ${{ inputs.store-password }}
+        KEY_PWD: ${{ inputs.key-password }}
+        KEY_ALIAS_VAL: ${{ inputs.key-alias }}
+      run: |
+        set -euo pipefail
+        if [[ -z "${KEYSTORE_B64}" || -z "${STORE_PWD}" || -z "${KEY_PWD}" || -z "${KEY_ALIAS_VAL}" ]]; then
+          echo "::error::Missing one or more required signing secrets (RELEASE_KEYSTORE_BASE64, RELEASE_STORE_PASSWORD, RELEASE_KEY_PASSWORD, RELEASE_KEY_ALIAS)."
+          exit 1
+        fi
+        if [[ "${KEY_ALIAS_VAL}" != "upload" ]]; then
+          echo "::error::RELEASE_KEY_ALIAS must equal 'upload' to match app/build.gradle.kts signingConfigs.release."
+          exit 1
+        fi
+        KS_PATH="${RUNNER_TEMP}/release-upload-key.jks"
+        printf '%s' "${KEYSTORE_B64}" | tr -d '\r\n' | base64 --decode > "${KS_PATH}"
+        echo "keystore-path=${KS_PATH}" >> "${GITHUB_OUTPUT}"
+        echo "KEYSTORE_PATH=${KS_PATH}" >> "${GITHUB_ENV}"
+        echo "STORE_PASSWORD=${STORE_PWD}" >> "${GITHUB_ENV}"
+        echo "KEY_PASSWORD=${KEY_PWD}" >> "${GITHUB_ENV}"

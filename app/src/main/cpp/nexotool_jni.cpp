@@ -1,0 +1,152 @@
+#include <jni.h>
+
+#include <cstdint>
+#include <vector>
+
+#include "audio_dsp.hpp"
+#include "batch_queue_planner.hpp"
+#include "container_metadata.hpp"
+#include "timeline_planner.hpp"
+
+namespace {
+
+// Packed output per segment: [index, coreStartMs, coreEndMs, exportStartMs, exportEndMs, appliedOverlapMs]
+jlongArray PackSegments(JNIEnv* env, const nexotool::TimelinePlanResult& result) {
+    if (result.error != nexotool::EngineErrorCode::kNone) {
+        return nullptr;
+    }
+    const jsize stride = 6;
+    const jsize totalLen = static_cast<jsize>(result.segments.size()) * stride;
+    jlongArray out = env->NewLongArray(totalLen);
+    if (out == nullptr) return nullptr;
+
+    std::vector<jlong> buffer;
+    buffer.reserve(static_cast<size_t>(totalLen));
+    for (const auto& seg : result.segments) {
+        buffer.push_back(static_cast<jlong>(seg.index));
+        buffer.push_back(static_cast<jlong>(seg.coreStartMs));
+        buffer.push_back(static_cast<jlong>(seg.coreEndMs));
+        buffer.push_back(static_cast<jlong>(seg.exportStartMs));
+        buffer.push_back(static_cast<jlong>(seg.exportEndMs));
+        buffer.push_back(static_cast<jlong>(seg.appliedOverlapMs));
+    }
+    if (totalLen > 0) {
+        env->SetLongArrayRegion(out, 0, totalLen, buffer.data());
+    }
+    return out;
+}
+
+}  // namespace
+
+extern "C" {
+
+JNIEXPORT jlongArray JNICALL
+Java_com_nexo_tool_core_nativeengine_JniNativeBridge_nativePlanUniformTypeB(
+    JNIEnv* env,
+    jobject /*thiz*/,
+    jlong totalDurationMs,
+    jlong segmentDurationMs,
+    jlong overlapMs,
+    jboolean mergeShortTail,
+    jlong minTailDurationMs
+) {
+    const auto res = nexotool::PlanUniformSplitTypeB(
+        static_cast<int64_t>(totalDurationMs),
+        static_cast<int64_t>(segmentDurationMs),
+        static_cast<int64_t>(overlapMs),
+        mergeShortTail == JNI_TRUE,
+        static_cast<int64_t>(minTailDurationMs)
+    );
+    return PackSegments(env, res);
+}
+
+JNIEXPORT jlongArray JNICALL
+Java_com_nexo_tool_core_nativeengine_JniNativeBridge_nativePlanCustomTypeB(
+    JNIEnv* env,
+    jobject /*thiz*/,
+    jlong totalDurationMs,
+    jlongArray cutPointsMs,
+    jlong overlapMs
+) {
+    std::vector<int64_t> cuts;
+    if (cutPointsMs != nullptr) {
+        const jsize len = env->GetArrayLength(cutPointsMs);
+        if (len > 0) {
+            std::vector<jlong> tmp(static_cast<size_t>(len));
+            env->GetLongArrayRegion(cutPointsMs, 0, len, tmp.data());
+            cuts.reserve(tmp.size());
+            for (jlong v : tmp) cuts.push_back(static_cast<int64_t>(v));
+        }
+    }
+    const auto res = nexotool::PlanCustomSplitTypeB(
+        static_cast<int64_t>(totalDurationMs),
+        cuts,
+        static_cast<int64_t>(overlapMs)
+    );
+    return PackSegments(env, res);
+}
+
+JNIEXPORT jfloat JNICALL
+Java_com_nexo_tool_core_nativeengine_JniNativeBridge_nativeComputeFadeGain(
+    JNIEnv* /*env*/,
+    jobject /*thiz*/,
+    jlong positionMs,
+    jlong clipDurationMs,
+    jlong fadeInMs,
+    jlong fadeOutMs
+) {
+    return nexotool::ComputeFadeGain(
+        static_cast<int64_t>(positionMs),
+        static_cast<int64_t>(clipDurationMs),
+        static_cast<int64_t>(fadeInMs),
+        static_cast<int64_t>(fadeOutMs)
+    );
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_com_nexo_tool_core_nativeengine_JniNativeBridge_nativeBuildId3v23Tag(
+    JNIEnv* env,
+    jobject /*thiz*/,
+    jstring title,
+    jstring artist,
+    jstring album,
+    jstring coverMime,
+    jbyteArray coverBytes
+) {
+    auto toStdString = [env](jstring str) -> std::string {
+        if (str == nullptr) return "";
+        const char* chars = env->GetStringUTFChars(str, nullptr);
+        if (chars == nullptr) return "";
+        std::string copy(chars);
+        env->ReleaseStringUTFChars(str, chars);
+        return copy;
+    };
+
+    nexotool::Id3TagPayload payload;
+    payload.title = toStdString(title);
+    payload.artist = toStdString(artist);
+    payload.album = toStdString(album);
+    payload.coverMimeType = toStdString(coverMime);
+
+    if (coverBytes != nullptr) {
+        const jsize len = env->GetArrayLength(coverBytes);
+        if (len > 0) {
+            payload.coverBytes.resize(static_cast<size_t>(len));
+            env->GetByteArrayRegion(
+                coverBytes,
+                0,
+                len,
+                reinterpret_cast<jbyte*>(payload.coverBytes.data())
+            );
+        }
+    }
+
+    const auto tag = nexotool::BuildId3v23Tag(payload);
+    jbyteArray out = env->NewByteArray(static_cast<jsize>(tag.size()));
+    if (out != nullptr && !tag.empty()) {
+        env->SetByteArrayRegion(out, 0, static_cast<jsize>(tag.size()), reinterpret_cast<const jbyte*>(tag.data()));
+    }
+    return out;
+}
+
+}  // extern "C"

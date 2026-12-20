@@ -1,0 +1,103 @@
+name: "Reusable — Build Release Artifacts"
+
+on:
+  workflow_call:
+    inputs:
+      channel:
+        description: "Build channel (stable or beta)"
+        required: true
+        type: string
+      caller_workflow:
+        description: "Caller workflow file path for provenance tracking"
+        required: true
+        type: string
+    secrets:
+      RELEASE_KEYSTORE_BASE64:
+        required: true
+      RELEASE_STORE_PASSWORD:
+        required: true
+      RELEASE_KEY_PASSWORD:
+        required: true
+      RELEASE_KEY_ALIAS:
+        required: true
+    outputs:
+      artifact_name:
+        description: "Uploaded GitHub Actions artifact name"
+        value: ${{ jobs.build.outputs.artifact_name }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      artifact_name: ${{ steps.meta.outputs.artifact_name }}
+    steps:
+      - name: Checkout full Git history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Setup Android Toolchain
+        uses: ./.github/actions/setup-android-toolchain
+
+      - name: Decode Release Keystore from Secrets
+        uses: ./.github/actions/decode-release-keystore
+        with:
+          keystore-base64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          store-password: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          key-password: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          key-alias: ${{ secrets.RELEASE_KEY_ALIAS }}
+
+      - name: Verify app version via Gradle task
+        run: ./gradlew :app:verifyAppVersion -Pnexotool.versionChannel=${{ inputs.channel }} -Pnexotool.requireGitHistory=true
+
+      - name: Run unit and Robolectric tests
+        run: ./gradlew :app:testDebugUnitTest -Pnexotool.versionChannel=${{ inputs.channel }}
+
+      - name: Build signed APK and AAB
+        run: |
+          ./gradlew :app:assembleRelease :app:bundleRelease \
+            -Pnexotool.versionChannel=${{ inputs.channel }} \
+            -Pnexotool.requireGitHistory=true
+
+      - name: Generate channel changelog and provenance manifest
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/versioning/version_manager.py changelog --channel "${{ inputs.channel }}" --output-dir build/release-meta
+          APK_PATH="$(find app/build/outputs/apk/release -name '*.apk' | head -n 1)"
+          AAB_PATH="$(find app/build/outputs/bundle/release -name '*.aab' | head -n 1)"
+          python3 scripts/versioning/workflow_manager.py provenance \
+            --workflow-file "${{ inputs.caller_workflow }}" \
+            --git-ref "${GITHUB_REF}" \
+            --source-sha "${GITHUB_SHA}" \
+            --app-channel "${{ inputs.channel }}" \
+            --job-results "validate=success,test=success,build=success" \
+            --artifact "${APK_PATH}" \
+            --artifact "${AAB_PATH}" \
+            --output build/release-meta/provenance.json
+          ART_NAME="nexotool-${{ inputs.channel }}-${GITHUB_SHA::8}"
+          echo "artifact_name=${ART_NAME}" >> "${GITHUB_OUTPUT}"
+
+      - name: Shred temporary keystore file
+        if: always()
+        shell: bash
+        run: |
+          if [[ -n "${KEYSTORE_PATH:-}" && -f "${KEYSTORE_PATH}" ]]; then
+            rm -f "${KEYSTORE_PATH}"
+          fi
+
+      - name: Upload signed artifacts and provenance
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.meta.outputs.artifact_name }}
+          retention-days: 30
+          path: |
+            app/build/outputs/apk/release/*.apk
+            app/build/outputs/bundle/release/*.aab
+            build/release-meta/CHANGELOG_*.md
+            build/release-meta/provenance.json

@@ -1,0 +1,52 @@
+name: "Workflow Lifecycle Lint & Diff Audit"
+
+on:
+  push:
+    paths:
+      - ".github/workflows/**"
+      - ".github/actions/**"
+      - ".github/workflow-version.json"
+      - "scripts/versioning/**"
+  pull_request:
+    paths:
+      - ".github/workflows/**"
+      - ".github/actions/**"
+      - ".github/workflow-version.json"
+      - "scripts/versioning/**"
+
+permissions:
+  contents: read
+
+jobs:
+  audit_workflows:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout full Git history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Validate workflow YAML, DAG, permissions, and secret allowlist
+        run: python3 scripts/versioning/workflow_manager.py validate
+
+      - name: Classify workflow diff against base commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE_REF="${{ github.event.pull_request.base.sha || github.event.before }}"
+          if [[ -n "${BASE_REF}" && "${BASE_REF}" != "0000000000000000000000000000000000000000" ]]; then
+            python3 scripts/versioning/workflow_manager.py diff --from-ref "${BASE_REF}" --to-ref "${GITHUB_SHA}"
+          else
+            echo "Initial workflow commit; skipping relative diff."
+          fi
+
+      - name: Emit workflow provenance summary
+        shell: bash
+        run: |
+          python3 scripts/versioning/workflow_manager.py provenance \
+            --workflow-file ".github/workflows/workflow-lint.yml" \
+            --git-ref "${GITHUB_REF}" \
+            --source-sha "${GITHUB_SHA}" \
+            --job-results "audit_workflows=success" \
+            --output "${RUNNER_TEMP}/workflow-audit-provenance.json"

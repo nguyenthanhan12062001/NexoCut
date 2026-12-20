@@ -101,4 +101,10 @@ Release metadata is centrally managed in `version.json` (currently **`1.3.0`** /
 
 ## Developer
 
-**Nguyen Thanh An** — [CODEBASE_MAP](docs/CODEBASE_MAP.md) • [Workflow Lifecycle](docs/WORKFLOW_LIFECYCLE.md)
+**Nguyen Thanh An** (`ngthan120601@gmail.com`) — [CODEBASE_MAP](docs/CODEBASE_MAP.md) • [Workflow Lifecycle](docs/WORKFLOW_LIFECYCLE.md)
+
+---
+
+## License
+
+This project is distributed under the **NexoCut Non-Commercial Software License** — see [LICENSE](LICENSE) for full terms. Personal, educational, and research use is permitted with attribution; commercial use, monetization, or commercial redistribution requires prior written permission from the author.

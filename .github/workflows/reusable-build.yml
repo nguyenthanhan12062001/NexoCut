@@ -60,6 +60,7 @@ jobs:
       - name: Build signed APK and AAB
         run: |
           ./gradlew :app:assembleRelease :app:bundleRelease \
+            --no-configuration-cache \
             -Pnexotool.versionChannel=${{ inputs.channel }} \
             -Pnexotool.requireGitHistory=true
 

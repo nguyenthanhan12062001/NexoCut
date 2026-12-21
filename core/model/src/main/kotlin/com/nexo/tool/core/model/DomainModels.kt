@@ -134,6 +134,7 @@ data class ExportJob(
     val outputPath: String? = null,
     val errorMessage: String? = null,
     val frameAccurate: Boolean = false,
+    val fadeOutToBlackMs: Long = 0L,
     val videoCoverEmbedMode: VideoCoverEmbedMode = VideoCoverEmbedMode.MP4_METADATA_ATOM,
     val audioTrimPlan: AudioTrimPlan? = null,
     val mergePlan: MergePlan? = null,

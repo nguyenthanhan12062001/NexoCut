@@ -56,7 +56,8 @@ interface MediaPipelineRepository {
         baseFileName: String,
         segments: List<VideoSegment>,
         sourceUriString: String? = null,
-        frameAccurate: Boolean = false
+        frameAccurate: Boolean = false,
+        fadeOutToBlackMs: Long = 0L
     ): List<ExportJob>
     suspend fun buildAudioExportJob(plan: AudioTrimPlan): ExportJob
     suspend fun buildMergeJob(plan: MergePlan): ExportJob
@@ -139,7 +140,8 @@ class DefaultMediaPipelineRepository(
         baseFileName: String,
         segments: List<VideoSegment>,
         sourceUriString: String?,
-        frameAccurate: Boolean
+        frameAccurate: Boolean,
+        fadeOutToBlackMs: Long
     ): List<ExportJob> = withContext(dispatchers.default) {
         val embedMode = videoCoverEmbedModeProvider()
         segments.map { seg ->
@@ -156,6 +158,7 @@ class DefaultMediaPipelineRepository(
                 exportStartMs = seg.exportStartMs,
                 exportEndMs = seg.exportEndMs,
                 frameAccurate = frameAccurate,
+                fadeOutToBlackMs = fadeOutToBlackMs.coerceAtLeast(0L),
                 videoCoverEmbedMode = embedMode
             )
         }

@@ -7,17 +7,37 @@ import com.nexo.tool.core.model.ExportJobStatus
 import com.nexo.tool.core.model.VideoSegment
 
 /**
- * JVM/Android bridge attempting to bind libnexotool_engine.so (C++17).
- * Falls back cleanly to ReferenceCoreEngine when the native binary is unavailable
- * (e.g. JVM unit tests / Robolectric environments without NDK).
+ * JVM/Android bridge binding libnexotool_engine.so (C++17).
+ *
+ * When [allowFallback] is true (debug builds and JVM/Robolectric tests), falls back to
+ * [ReferenceCoreEngine] if the native binary is unavailable or returns null.
+ * When [allowFallback] is false (release builds), C++17 JNI is strictly required with zero
+ * Kotlin fallback: missing native library or failed native calls fail explicitly.
  */
-class JniNativeBridge : NexoCoreEngine {
+class JniNativeBridge(
+    private val allowFallback: Boolean = true
+) : NexoCoreEngine {
 
-    private val reference = ReferenceCoreEngine()
-    val isNativeLoaded: Boolean = tryLoadNative()
+    private val nativeLoadError: Throwable? = tryLoadNative()
+    val isNativeLoaded: Boolean = nativeLoadError == null
+    private val reference: ReferenceCoreEngine? = if (allowFallback) ReferenceCoreEngine() else null
+
+    init {
+        if (!isNativeLoaded && !allowFallback) {
+            throw IllegalStateException(
+                "Native C++17 library 'libnexotool_engine.so' failed to load and Kotlin fallback is disabled for release builds.",
+                nativeLoadError
+            )
+        }
+    }
 
     override val engineBackendName: String
         get() = if (isNativeLoaded) "cpp17-jni" else "jvm-contract-mirror"
+
+    private fun requireFallback(reason: String): ReferenceCoreEngine =
+        reference ?: throw IllegalStateException(
+            "C++17 native engine call failed ($reason) and Kotlin fallback is disabled for release builds."
+        )
 
     private external fun nativePlanUniformTypeB(
         totalDurationMs: Long,
@@ -82,7 +102,7 @@ class JniNativeBridge : NexoCoreEngine {
         minTailDurationMs: Long
     ): Result<List<VideoSegment>> {
         if (!isNativeLoaded) {
-            return reference.planUniformSplitTypeB(
+            return requireFallback("library not loaded").planUniformSplitTypeB(
                 totalDurationMs,
                 segmentDurationMs,
                 overlapMs,
@@ -104,7 +124,7 @@ class JniNativeBridge : NexoCoreEngine {
         overlapMs: Long
     ): Result<List<VideoSegment>> {
         if (!isNativeLoaded) {
-            return reference.planCustomSplitTypeB(totalDurationMs, cutPointsMs, overlapMs)
+            return requireFallback("library not loaded").planCustomSplitTypeB(totalDurationMs, cutPointsMs, overlapMs)
         }
         val packed = runCatching {
             nativePlanCustomTypeB(totalDurationMs, cutPointsMs.toLongArray(), overlapMs)
@@ -121,25 +141,31 @@ class JniNativeBridge : NexoCoreEngine {
         coverExtension: String
     ): ArtifactPair {
         if (!isNativeLoaded) {
-            return reference.buildSegmentArtifactNames(baseName, partIndex, mediaExtension, coverExtension)
+            return requireFallback("library not loaded").buildSegmentArtifactNames(baseName, partIndex, mediaExtension, coverExtension)
         }
         val names = runCatching {
             nativeBuildSegmentArtifactNames(baseName, partIndex, mediaExtension, coverExtension)
-        }.getOrNull()
+        }.getOrElse { err ->
+            if (!allowFallback) throw IllegalStateException("nativeBuildSegmentArtifactNames failed in release build", err)
+            null
+        }
         return if (names != null && names.size >= 2) {
             ArtifactPair(mediaFileName = names[0], coverFileName = names[1])
         } else {
-            reference.buildSegmentArtifactNames(baseName, partIndex, mediaExtension, coverExtension)
+            requireFallback("nativeBuildSegmentArtifactNames returned null or incomplete")
+                .buildSegmentArtifactNames(baseName, partIndex, mediaExtension, coverExtension)
         }
     }
 
-    override fun canTransitionJobState(from: ExportJobStatus, to: ExportJobStatus): Boolean =
-        if (isNativeLoaded) {
-            runCatching { nativeCanTransitionJobState(from.ordinal, to.ordinal) }
-                .getOrElse { reference.canTransitionJobState(from, to) }
-        } else {
-            reference.canTransitionJobState(from, to)
+    override fun canTransitionJobState(from: ExportJobStatus, to: ExportJobStatus): Boolean {
+        if (!isNativeLoaded) {
+            return requireFallback("library not loaded").canTransitionJobState(from, to)
         }
+        return runCatching { nativeCanTransitionJobState(from.ordinal, to.ordinal) }.getOrElse { err ->
+            if (!allowFallback) throw IllegalStateException("nativeCanTransitionJobState failed in release build", err)
+            requireFallback("nativeCanTransitionJobState threw").canTransitionJobState(from, to)
+        }
+    }
 
     override fun computeFadeGain(
         positionMs: Long,
@@ -149,7 +175,7 @@ class JniNativeBridge : NexoCoreEngine {
     ): Float = if (isNativeLoaded) {
         nativeComputeFadeGain(positionMs, clipDurationMs, fadeInMs, fadeOutMs)
     } else {
-        reference.computeFadeGain(positionMs, clipDurationMs, fadeInMs, fadeOutMs)
+        requireFallback("library not loaded").computeFadeGain(positionMs, clipDurationMs, fadeInMs, fadeOutMs)
     }
 
     override fun applyFadeEnvelopePcm16(
@@ -161,11 +187,16 @@ class JniNativeBridge : NexoCoreEngine {
         normalizePeak: Boolean
     ): ShortArray {
         if (!isNativeLoaded) {
-            return reference.applyFadeEnvelopePcm16(pcmSamples, sampleRateHz, channels, fadeInMs, fadeOutMs, normalizePeak)
+            return requireFallback("library not loaded")
+                .applyFadeEnvelopePcm16(pcmSamples, sampleRateHz, channels, fadeInMs, fadeOutMs, normalizePeak)
         }
         return runCatching {
             nativeApplyFadeEnvelopePcm16(pcmSamples, sampleRateHz, channels, fadeInMs, fadeOutMs, normalizePeak)
-        }.getOrNull() ?: reference.applyFadeEnvelopePcm16(pcmSamples, sampleRateHz, channels, fadeInMs, fadeOutMs, normalizePeak)
+        }.getOrElse { err ->
+            if (!allowFallback) throw IllegalStateException("nativeApplyFadeEnvelopePcm16 failed in release build", err)
+            null
+        } ?: requireFallback("nativeApplyFadeEnvelopePcm16 returned null")
+            .applyFadeEnvelopePcm16(pcmSamples, sampleRateHz, channels, fadeInMs, fadeOutMs, normalizePeak)
     }
 
     override fun buildId3v23Tag(
@@ -176,7 +207,7 @@ class JniNativeBridge : NexoCoreEngine {
         coverBytes: ByteArray
     ): Result<ByteArray> {
         if (!isNativeLoaded) {
-            return reference.buildId3v23Tag(title, artist, album, coverMimeType, coverBytes)
+            return requireFallback("library not loaded").buildId3v23Tag(title, artist, album, coverMimeType, coverBytes)
         }
         val bytes = runCatching {
             nativeBuildId3v23Tag(title, artist, album, coverMimeType, coverBytes)
@@ -191,7 +222,7 @@ class JniNativeBridge : NexoCoreEngine {
         coverBytes: ByteArray
     ): Result<ByteArray> {
         if (!isNativeLoaded) {
-            return reference.buildMp4UdtaCoverBox(coverMimeType, coverBytes)
+            return requireFallback("library not loaded").buildMp4UdtaCoverBox(coverMimeType, coverBytes)
         }
         val bytes = runCatching {
             nativeBuildMp4UdtaCoverBox(coverMimeType, coverBytes)
@@ -218,13 +249,13 @@ class JniNativeBridge : NexoCoreEngine {
     }
 
     private companion object {
-        fun tryLoadNative(): Boolean = try {
+        fun tryLoadNative(): Throwable? = try {
             System.loadLibrary("nexotool_engine")
-            true
-        } catch (_: UnsatisfiedLinkError) {
-            false
-        } catch (_: SecurityException) {
-            false
+            null
+        } catch (err: UnsatisfiedLinkError) {
+            err
+        } catch (err: SecurityException) {
+            err
         }
     }
 }

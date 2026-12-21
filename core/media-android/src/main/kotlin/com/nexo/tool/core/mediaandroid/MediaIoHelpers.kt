@@ -83,6 +83,25 @@ object MediaIoHelpers {
         return base.coerceIn(floorBps, ceilingBps)
     }
 
+    /**
+     * Computes linear brightness multiplier in [0f, 1f] for a trailing fade-to-black effect
+     * over the last [fadeOutDurationUs] microseconds of [startUs, endUs].
+     */
+    fun computeFadeOutBrightness(
+        ptsUs: Long,
+        startUs: Long,
+        endUs: Long,
+        fadeOutDurationUs: Long
+    ): Float {
+        if (fadeOutDurationUs <= 0L) return 1f
+        val spanUs = (endUs - startUs).coerceAtLeast(1L)
+        val effectiveFadeUs = fadeOutDurationUs.coerceAtMost(spanUs)
+        val fadeStartUs = endUs - effectiveFadeUs
+        if (ptsUs <= fadeStartUs) return 1f
+        if (ptsUs >= endUs) return 0f
+        return ((endUs - ptsUs).toFloat() / effectiveFadeUs.toFloat()).coerceIn(0f, 1f)
+    }
+
     fun resolveUniqueOutputFile(dir: File, desiredName: String): File {
         dir.mkdirs()
         val candidate = File(dir, desiredName)

@@ -215,7 +215,7 @@ class AuditFeaturesAndStoresTest {
         val store = ExportQueueStore(context)
         store.save(
             listOf(
-                sampleJob("run_v", ExportJobStatus.RUNNING, ExportMediaType.VIDEO_PART),
+                sampleJob("run_v", ExportJobStatus.RUNNING, ExportMediaType.VIDEO_PART, fadeOutToBlackMs = 1_000L),
                 sampleJob("run_a", ExportJobStatus.RUNNING, ExportMediaType.AUDIO_TRACK),
                 sampleJob("done_a", ExportJobStatus.COMPLETED, ExportMediaType.AUDIO_TRACK, outputPath = "/tmp/a.m4a")
             )
@@ -225,7 +225,74 @@ class AuditFeaturesAndStoresTest {
         val videoJob = restored.first { it.id == "run_v" }
         assertEquals(ExportJobStatus.QUEUED, videoJob.status)
         assertEquals(0, videoJob.progressPercent)
+        assertEquals(1_000L, videoJob.fadeOutToBlackMs)
         assertEquals(ExportJobStatus.COMPLETED, restored.first { it.id == "done_a" }.status)
+    }
+
+    @Test
+    fun `splitter mergeLastTwoSegments merges short tail into previous and supports undo`() = runTest(testDispatcher) {
+        val repo = object : BaseFakeRepo() {
+            override suspend fun inspectMedia(uriString: String) = Result.success(
+                MediaSourceInfo(uriString, "tail.mp4", durationMs = 188_000L, sizeBytes = 9_000_000L, width = 1920, height = 1080)
+            )
+        }
+        val vm = VideoSplitterViewModel(engine, repo, testDispatchers())
+        vm.onEvent(VideoSplitterUiEvent.PickSourceVideo("content://video/tail"))
+        advanceUntilIdle()
+        assertEquals(4, vm.uiState.value.segments.size)
+        assertEquals(8_000L, vm.uiState.value.segments.last().coreEndMs - vm.uiState.value.segments.last().coreStartMs)
+
+        vm.onEvent(VideoSplitterUiEvent.MergeLastTwoSegments)
+        advanceUntilIdle()
+        assertEquals(3, vm.uiState.value.segments.size)
+        assertEquals(188_000L, vm.uiState.value.segments.last().coreEndMs)
+        assertEquals(120_000L, vm.uiState.value.segments.last().coreStartMs)
+        assertTrue(vm.uiState.value.canUndoCuts)
+
+        vm.onEvent(VideoSplitterUiEvent.UndoCustomCut)
+        advanceUntilIdle()
+        assertEquals(4, vm.uiState.value.segments.size)
+        assertEquals(180_000L, vm.uiState.value.segments.last().coreStartMs)
+    }
+
+    @Test
+    fun `splitter fadeOutToBlack enables re-encode and sets 1000ms on queued jobs`() = runTest(testDispatcher) {
+        val queued = mutableListOf<ExportJob>()
+        val repo = BaseFakeRepo()
+        val vm = VideoSplitterViewModel(engine, repo, testDispatchers()) { queued.addAll(it) }
+        vm.onEvent(VideoSplitterUiEvent.PickSourceVideo("content://video/fade"))
+        advanceUntilIdle()
+        vm.onEvent(VideoSplitterUiEvent.ToggleFadeOutToBlack(true))
+        vm.onEvent(VideoSplitterUiEvent.RequestBatchExport)
+        advanceUntilIdle()
+        assertTrue(queued.isNotEmpty())
+        assertTrue(queued.all { it.frameAccurate && it.fadeOutToBlackMs == 1_000L })
+    }
+
+    @Test
+    fun `splitter clearCustomCovers clears batch and custom covers and restores first frame`() = runTest(testDispatcher) {
+        val queued = mutableListOf<ExportJob>()
+        val repo = BaseFakeRepo()
+        val vm = VideoSplitterViewModel(engine, repo, testDispatchers()) { queued.addAll(it) }
+        vm.onEvent(VideoSplitterUiEvent.PickSourceVideo("content://video/cover_clear"))
+        advanceUntilIdle()
+        val initialFirstFrame = vm.uiState.value.segments.first().cover.uriString
+        assertTrue(!initialFirstFrame.isNullOrBlank())
+
+        vm.onEvent(VideoSplitterUiEvent.ApplyBatchCover(CoverRef(CoverSourceKind.URI, "content://img/batch.jpg", isCustomCover = true)))
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.batchCover.isCustomCover)
+        assertTrue(vm.uiState.value.segments.all { it.cover.isCustomCover })
+
+        vm.onEvent(VideoSplitterUiEvent.ClearCustomCovers)
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.batchCover.hasImage)
+        assertTrue(vm.uiState.value.segments.all { !it.cover.isCustomCover && it.cover.hasImage })
+        assertEquals(initialFirstFrame, vm.uiState.value.segments.first().cover.uriString)
+
+        vm.onEvent(VideoSplitterUiEvent.RequestBatchExport)
+        advanceUntilIdle()
+        assertTrue(queued.all { !it.cover.isCustomCover })
     }
 
     private fun testDispatchers() = object : DispatcherProvider {
@@ -238,14 +305,16 @@ class AuditFeaturesAndStoresTest {
         id: String,
         status: ExportJobStatus,
         mediaType: ExportMediaType = ExportMediaType.VIDEO_PART,
-        outputPath: String? = null
+        outputPath: String? = null,
+        fadeOutToBlackMs: Long = 0L
     ) = ExportJob(
         id = id,
         fileName = "$id.mp4",
         mediaType = mediaType,
         status = status,
         progressPercent = if (status == ExportJobStatus.RUNNING) 45 else 0,
-        outputPath = outputPath
+        outputPath = outputPath,
+        fadeOutToBlackMs = fadeOutToBlackMs
     )
 
     private open class BaseFakeRepo : MediaPipelineRepository {
@@ -260,9 +329,10 @@ class AuditFeaturesAndStoresTest {
             baseFileName: String,
             segments: List<VideoSegment>,
             sourceUriString: String?,
-            frameAccurate: Boolean
+            frameAccurate: Boolean,
+            fadeOutToBlackMs: Long
         ): List<ExportJob> = segments.map {
-            ExportJob("job_${it.index}", "p_part0${it.index}.mp4", mediaType = ExportMediaType.VIDEO_PART, status = ExportJobStatus.QUEUED, progressPercent = 0, cover = it.cover)
+            ExportJob("job_${it.index}", "p_part0${it.index}.mp4", mediaType = ExportMediaType.VIDEO_PART, status = ExportJobStatus.QUEUED, progressPercent = 0, cover = it.cover, frameAccurate = frameAccurate, fadeOutToBlackMs = fadeOutToBlackMs)
         }
         override suspend fun buildAudioExportJob(plan: AudioTrimPlan): ExportJob = error("unused")
         override suspend fun buildMergeJob(plan: MergePlan): ExportJob = error("unused")

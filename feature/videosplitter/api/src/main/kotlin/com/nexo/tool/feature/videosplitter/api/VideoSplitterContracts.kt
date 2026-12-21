@@ -24,7 +24,8 @@ data class VideoSplitterUiState(
     val engineBackend: String = "",
     val errorMessage: String? = null,
     val isLoadingSource: Boolean = false,
-    val frameAccurate: Boolean = false
+    val frameAccurate: Boolean = false,
+    val fadeOutToBlack: Boolean = false
 ) {
     val hasRealSource: Boolean get() = !sourceUriString.isNullOrBlank()
     val selectedSegmentCount: Int get() = segments.count { it.index !in deselectedSegmentIndices }
@@ -35,7 +36,9 @@ enum class SplitterMessageKey {
     SCRUB_TO_CUT,
     PRESET_APPLIED,
     PICK_VIDEO_BEFORE_EXPORT,
-    NO_SEGMENTS_SELECTED
+    NO_SEGMENTS_SELECTED,
+    LAST_SEGMENT_MERGED,
+    CUSTOM_COVER_CLEARED
 }
 
 sealed interface VideoSplitterUiEvent {
@@ -49,15 +52,18 @@ sealed interface VideoSplitterUiEvent {
     data class SplitByParts(val partCount: Int) : VideoSplitterUiEvent
     data class AddCustomCutAt(val positionMs: Long) : VideoSplitterUiEvent
     data object CutAtPlayhead : VideoSplitterUiEvent
+    data object MergeLastTwoSegments : VideoSplitterUiEvent
     data object UndoCustomCut : VideoSplitterUiEvent
     data object RedoCustomCut : VideoSplitterUiEvent
     data class ToggleSegmentSelected(val segmentIndex: Int) : VideoSplitterUiEvent
     data class SelectAllSegments(val selected: Boolean) : VideoSplitterUiEvent
     data class ToggleFrameAccurate(val enabled: Boolean) : VideoSplitterUiEvent
+    data class ToggleFadeOutToBlack(val enabled: Boolean) : VideoSplitterUiEvent
     data class RemoveCustomCut(val positionMs: Long) : VideoSplitterUiEvent
     data class PrepareCoverTarget(val segmentIndex: Int) : VideoSplitterUiEvent
     data class UpdateSegmentCover(val segmentIndex: Int, val cover: CoverRef) : VideoSplitterUiEvent
     data class ApplyBatchCover(val cover: CoverRef) : VideoSplitterUiEvent
+    data object ClearCustomCovers : VideoSplitterUiEvent
     data class ApplyPreset(val segmentDurationMs: Long, val overlapMs: Long) : VideoSplitterUiEvent
     data object RequestBatchExport : VideoSplitterUiEvent
     data object DismissError : VideoSplitterUiEvent

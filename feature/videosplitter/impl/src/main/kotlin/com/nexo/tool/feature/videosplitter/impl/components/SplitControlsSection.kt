@@ -143,6 +143,40 @@ internal fun SplitControlsSection(
                 )
             }
         }
+
+        Surface(
+            onClick = { onEvent(VideoSplitterUiEvent.ToggleFadeOutToBlack(!state.fadeOutToBlack)) },
+            color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.splitter_fade_out_black_title),
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    Text(
+                        text = stringResource(R.string.splitter_fade_out_black_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = state.fadeOutToBlack,
+                    onCheckedChange = { onEvent(VideoSplitterUiEvent.ToggleFadeOutToBlack(it)) },
+                    modifier = Modifier.testTag("splitter_fade_out_black_switch")
+                )
+            }
+        }
     }
 }
 

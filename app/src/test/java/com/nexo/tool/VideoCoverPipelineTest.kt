@@ -237,7 +237,8 @@ class VideoCoverPipelineTest {
             baseFileName: String,
             segments: List<VideoSegment>,
             sourceUriString: String?,
-            frameAccurate: Boolean
+            frameAccurate: Boolean,
+            fadeOutToBlackMs: Long
         ): List<ExportJob> = segments.map { seg ->
             ExportJob(
                 id = "job_${seg.index}",
@@ -251,6 +252,7 @@ class VideoCoverPipelineTest {
                 exportStartMs = seg.exportStartMs,
                 exportEndMs = seg.exportEndMs,
                 frameAccurate = frameAccurate,
+                fadeOutToBlackMs = fadeOutToBlackMs,
                 videoCoverEmbedMode = embedModeProvider()
             )
         }

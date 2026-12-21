@@ -60,6 +60,8 @@ internal fun NexoAppEffectCollectors(
                         SplitterMessageKey.PRESET_APPLIED -> R.string.splitter_msg_preset_applied
                         SplitterMessageKey.PICK_VIDEO_BEFORE_EXPORT -> R.string.splitter_msg_pick_before_export
                         SplitterMessageKey.NO_SEGMENTS_SELECTED -> R.string.splitter_msg_no_segments_selected
+                        SplitterMessageKey.LAST_SEGMENT_MERGED -> R.string.splitter_msg_last_merged
+                        SplitterMessageKey.CUSTOM_COVER_CLEARED -> R.string.splitter_msg_custom_cover_cleared
                     }
                     snackbarHostState.showSnackbar(resources.getString(resId))
                 }

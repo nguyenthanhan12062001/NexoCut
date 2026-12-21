@@ -60,7 +60,8 @@ object RealMediaExporter {
         val introBitmap = if (useIntroFrame) Id3CoverEmbedder.loadCoverBitmap(context, customCoverUri) else null
 
         try {
-            if (job.frameAccurate || introBitmap != null) {
+            val fadeOutUs = job.fadeOutToBlackMs.coerceAtLeast(0L) * 1_000L
+            if (job.frameAccurate || introBitmap != null || fadeOutUs > 0L) {
                 FrameAccurateVideoTrimmer.exportSegment(
                     context = context,
                     sourceUri = sourceUri,
@@ -68,6 +69,7 @@ object RealMediaExporter {
                     endUs = endUs,
                     outFile = tempFile,
                     coverIntroBitmap = introBitmap,
+                    fadeOutDurationUs = fadeOutUs,
                     checkCancelled = checkCancelled,
                     onProgress = onProgress
                 )
@@ -143,6 +145,7 @@ object RealMediaExporter {
         try {
             extractor.setDataSource(context, sourceUri, null)
             val trackIndexMap = mutableMapOf<Int, Int>()
+            val videoDstTracks = mutableSetOf<Int>()
             muxer = MediaMuxer(outFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
 
             var rotationHint = 0
@@ -154,7 +157,9 @@ object RealMediaExporter {
                         rotationHint = runCatching { format.getInteger(MediaFormat.KEY_ROTATION) }.getOrDefault(0)
                     }
                     extractor.selectTrack(i)
-                    trackIndexMap[i] = muxer.addTrack(format)
+                    val dst = muxer.addTrack(format)
+                    trackIndexMap[i] = dst
+                    videoDstTracks.add(dst)
                 } else if (mime.startsWith("audio/")) {
                     extractor.selectTrack(i)
                     trackIndexMap[i] = muxer.addTrack(format)
@@ -167,15 +172,22 @@ object RealMediaExporter {
             muxerStarted = true
             onProgress(12)
 
-            extractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+            if (startUs > 0L) extractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
             val buffer = MediaIoHelpers.allocateCopyBuffer(extractor)
             val bufferInfo = MediaCodec.BufferInfo()
+            val sanitizer = LosslessMuxSanitizer(hasVideoTrack = videoDstTracks.isNotEmpty())
             var lastReported = 12
-            var firstPtsOffsetUs = Long.MIN_VALUE
+
+            val writeSample: (Int, java.nio.ByteBuffer, Int, Long, Int) -> Unit = { dst, data, sz, ptsUs, flags ->
+                bufferInfo.offset = 0
+                bufferInfo.size = sz
+                bufferInfo.presentationTimeUs = ptsUs
+                bufferInfo.flags = flags
+                muxer.writeSampleData(dst, data, bufferInfo)
+            }
 
             while (true) {
                 checkCancelled()
-                bufferInfo.offset = 0
                 val sampleSize = extractor.readSampleData(buffer, 0)
                 if (sampleSize < 0) break
                 val sampleTimeUs = extractor.sampleTime
@@ -183,12 +195,16 @@ object RealMediaExporter {
 
                 val dstTrack = trackIndexMap[extractor.sampleTrackIndex]
                 if (dstTrack != null) {
-                    if (firstPtsOffsetUs == Long.MIN_VALUE) firstPtsOffsetUs = sampleTimeUs
-                    bufferInfo.size = sampleSize
-                    bufferInfo.presentationTimeUs = (sampleTimeUs - firstPtsOffsetUs).coerceAtLeast(0L)
-                    bufferInfo.flags = extractor.sampleFlags
-                    muxer.writeSampleData(dstTrack, buffer, bufferInfo)
-
+                    sanitizer.ingest(
+                        dstTrack = dstTrack,
+                        isVideo = dstTrack in videoDstTracks,
+                        buffer = buffer,
+                        offset = 0,
+                        size = sampleSize,
+                        rawPtsUs = sampleTimeUs,
+                        rawExtractorFlags = extractor.sampleFlags,
+                        emit = writeSample
+                    )
                     val pct = (12 + (((sampleTimeUs - startUs).coerceAtLeast(0L) * 76L) / spanUs)).toInt()
                         .coerceIn(12, 88)
                     if (pct - lastReported >= 6) {
@@ -197,6 +213,10 @@ object RealMediaExporter {
                     }
                 }
                 extractor.advance()
+            }
+            sanitizer.finish(writeSample)
+            if (videoDstTracks.isNotEmpty()) {
+                require(sanitizer.writtenVideoSamples > 0) { "No decodable video keyframes found in selected range" }
             }
             MediaIoHelpers.safeStopMuxerOrThrow(muxer, muxerStarted)
             muxerStarted = false

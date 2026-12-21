@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
+import androidx.compose.material.icons.rounded.HideImage
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -44,6 +45,7 @@ internal fun BatchCoverBannerCard(
     embedMode: VideoCoverEmbedMode,
     onPickBatchCover: () -> Unit,
     onSelectEmbedMode: (VideoCoverEmbedMode) -> Unit,
+    onClearCustomCovers: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val hasCustom = batchCover.hasImage
@@ -175,6 +177,24 @@ internal fun BatchCoverBannerCard(
                             )
                         }
                     }
+                }
+                TextButton(
+                    onClick = onClearCustomCovers,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("splitter_disable_custom_cover_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.HideImage,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.splitter_cover_disable),
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+                    )
                 }
             }
         }

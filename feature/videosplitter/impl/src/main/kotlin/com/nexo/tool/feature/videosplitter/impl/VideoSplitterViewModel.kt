@@ -37,6 +37,7 @@ class VideoSplitterViewModel(
     private val coverStore = TimeAnchoredCoverStore()
     private val cutHistory = CutHistoryStack()
     private var planJob: Job? = null
+    private var coverClearGen = 0
 
     private val _uiState = MutableStateFlow(
         VideoSplitterUiState(
@@ -103,6 +104,7 @@ class VideoSplitterViewModel(
             }
             is VideoSplitterUiEvent.AddCustomCutAt -> addCustomCut(event.positionMs)
             VideoSplitterUiEvent.CutAtPlayhead -> addCustomCut(_uiState.value.playheadMs, warnIfInvalid = true)
+            VideoSplitterUiEvent.MergeLastTwoSegments -> mergeLastTwoSegments()
             is VideoSplitterUiEvent.RemoveCustomCut -> removeCustomCut(event.positionMs)
             VideoSplitterUiEvent.UndoCustomCut -> applyUndoRedo(isUndo = true)
             VideoSplitterUiEvent.RedoCustomCut -> applyUndoRedo(isUndo = false)
@@ -121,9 +123,11 @@ class VideoSplitterViewModel(
                 }
             }
             is VideoSplitterUiEvent.ToggleFrameAccurate -> _uiState.update { it.copy(frameAccurate = event.enabled) }
+            is VideoSplitterUiEvent.ToggleFadeOutToBlack -> _uiState.update { it.copy(fadeOutToBlack = event.enabled) }
             is VideoSplitterUiEvent.PrepareCoverTarget -> _uiState.update { it.copy(activeCoverTargetIndex = event.segmentIndex) }
             is VideoSplitterUiEvent.UpdateSegmentCover -> applySingleSegmentCover(event.segmentIndex, event.cover)
             is VideoSplitterUiEvent.ApplyBatchCover -> applyBatchCover(event.cover)
+            VideoSplitterUiEvent.ClearCustomCovers -> clearCustomCovers()
             is VideoSplitterUiEvent.ApplyPreset -> {
                 _uiState.update { state ->
                     val maxDur = if (state.totalDurationMs > 10_000L) state.totalDurationMs else 3_600_000L
@@ -149,13 +153,7 @@ class VideoSplitterViewModel(
         if (nextCuts == cur.customCutPointsMs && cur.splitMode == SplitMode.CUSTOM) return
         cutHistory.pushSnapshot(cur.customCutPointsMs)
         _uiState.update {
-            it.copy(
-                splitMode = SplitMode.CUSTOM,
-                customCutPointsMs = nextCuts,
-                canUndoCuts = cutHistory.canUndo,
-                canRedoCuts = cutHistory.canRedo,
-                errorMessage = null
-            )
+            it.copy(splitMode = SplitMode.CUSTOM, customCutPointsMs = nextCuts, canUndoCuts = cutHistory.canUndo, canRedoCuts = cutHistory.canRedo, errorMessage = null)
         }
         recomputePlan()
     }
@@ -165,14 +163,22 @@ class VideoSplitterViewModel(
         val nextCuts = cur.customCutPointsMs.filterNot { it == positionMs }
         if (nextCuts == cur.customCutPointsMs) return
         cutHistory.pushSnapshot(cur.customCutPointsMs)
+        _uiState.update { it.copy(customCutPointsMs = nextCuts, canUndoCuts = cutHistory.canUndo, canRedoCuts = cutHistory.canRedo) }
+        recomputePlan()
+    }
+
+    private fun mergeLastTwoSegments() {
+        val cur = _uiState.value
+        if (!cur.hasRealSource || cur.segments.size < 2) return
+        val currentCuts = cur.segments.dropLast(1).map { it.coreEndMs }
+        if (currentCuts.isEmpty()) return
+        cutHistory.pushSnapshot(currentCuts)
+        val mergedCuts = currentCuts.dropLast(1)
         _uiState.update {
-            it.copy(
-                customCutPointsMs = nextCuts,
-                canUndoCuts = cutHistory.canUndo,
-                canRedoCuts = cutHistory.canRedo
-            )
+            it.copy(splitMode = SplitMode.CUSTOM, customCutPointsMs = mergedCuts, canUndoCuts = cutHistory.canUndo, canRedoCuts = cutHistory.canRedo, errorMessage = null)
         }
         recomputePlan()
+        emitMessage(SplitterMessageKey.LAST_SEGMENT_MERGED)
     }
 
     private fun applyUndoRedo(isUndo: Boolean) {
@@ -206,7 +212,8 @@ class VideoSplitterViewModel(
                 baseFileName = state.sourceFileName.substringBeforeLast('.').ifBlank { "video" },
                 segments = selected,
                 sourceUriString = state.sourceUriString,
-                frameAccurate = state.frameAccurate
+                frameAccurate = state.frameAccurate || state.fadeOutToBlack,
+                fadeOutToBlackMs = if (state.fadeOutToBlack) 1_000L else 0L
             )
             onJobsQueued(jobs)
             _effects.send(VideoSplitterEffect.ExportQueued(jobs.size))
@@ -215,6 +222,7 @@ class VideoSplitterViewModel(
 
     private fun applySingleSegmentCover(segmentIndex: Int, rawCover: CoverRef) {
         val seg = _uiState.value.segments.find { it.index == segmentIndex } ?: return
+        val gen = coverClearGen
         val initialRef = rawCover.copy(isCustomCover = true)
         coverStore.setCustomCover(seg.coreStartMs, initialRef)
         _uiState.update { state ->
@@ -226,42 +234,50 @@ class VideoSplitterViewModel(
         val uriString = rawCover.uriString ?: return
         viewModelScope.launch {
             val cachedUri = mediaRepository.cachePickedCoverImage(uriString, "seg_${seg.coreStartMs}") ?: uriString
+            if (gen != coverClearGen) return@launch
             val cachedRef = CoverRef(CoverSourceKind.URI, cachedUri, isCustomCover = true)
             coverStore.setCustomCover(seg.coreStartMs, cachedRef)
             _uiState.update { state ->
-                state.copy(
-                    segments = state.segments.map { cur ->
-                        if (cur.coreStartMs == seg.coreStartMs) cur.copy(cover = cachedRef) else cur
-                    }
-                )
+                state.copy(segments = state.segments.map { if (it.coreStartMs == seg.coreStartMs) it.copy(cover = cachedRef) else it })
             }
         }
     }
 
     private fun applyBatchCover(rawCover: CoverRef) {
+        val gen = coverClearGen
         val initialRef = rawCover.copy(isCustomCover = true)
         coverStore.setBatchCover(initialRef)
         _uiState.update { state ->
             state.segments.forEach { coverStore.setCustomCover(it.coreStartMs, initialRef) }
-            state.copy(
-                activeCoverTargetIndex = null,
-                batchCover = initialRef,
-                segments = state.segments.map { it.copy(cover = initialRef) }
-            )
+            state.copy(activeCoverTargetIndex = null, batchCover = initialRef, segments = state.segments.map { it.copy(cover = initialRef) })
         }
         val uriString = rawCover.uriString ?: return
         viewModelScope.launch {
             val cachedUri = mediaRepository.cachePickedCoverImage(uriString, "batch_cover") ?: uriString
+            if (gen != coverClearGen) return@launch
             val cachedRef = CoverRef(CoverSourceKind.URI, cachedUri, isCustomCover = true)
             coverStore.setBatchCover(cachedRef)
             _uiState.update { state ->
                 state.segments.forEach { coverStore.setCustomCover(it.coreStartMs, cachedRef) }
-                state.copy(
-                    batchCover = cachedRef,
-                    segments = state.segments.map { it.copy(cover = cachedRef) }
-                )
+                state.copy(batchCover = cachedRef, segments = state.segments.map { it.copy(cover = cachedRef) })
             }
         }
+    }
+
+    private fun clearCustomCovers() {
+        coverClearGen++
+        coverStore.clearCustomCovers()
+        _uiState.update { state ->
+            state.copy(
+                activeCoverTargetIndex = null,
+                batchCover = CoverRef(),
+                segments = state.segments.map { seg -> seg.copy(cover = coverStore.resolveCover(seg.coreStartMs, seg.coreEndMs) ?: CoverRef()) }
+            )
+        }
+        if (_uiState.value.hasRealSource && _uiState.value.segments.any { !it.cover.hasImage }) {
+            recomputePlan(extractRealThumbnails = true)
+        }
+        emitMessage(SplitterMessageKey.CUSTOM_COVER_CLEARED)
     }
 
     private fun loadSourceVideo(uriString: String) {

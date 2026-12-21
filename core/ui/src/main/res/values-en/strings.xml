@@ -160,6 +160,8 @@
     <string name="splitter_cut_at_playhead">Cut here (%1$s)</string>
     <string name="splitter_frame_accurate_title">Frame-accurate cuts</string>
     <string name="splitter_frame_accurate_subtitle">Re-encode H.264/AVC at exact timestamps (slower than Keyframe Lossless)</string>
+    <string name="splitter_fade_out_black_title">Fade to black (last 1s)</string>
+    <string name="splitter_fade_out_black_subtitle">Gradually darken the last 1s of each segment (auto-enables H.264/AVC re-encode)</string>
     <string name="audio_empty_title">No audio or video file selected</string>
     <string name="audio_empty_body">Open an MP3, M4A, or MP4 file to inspect real waveforms, preview Fade In/Out, edit ID3v2 tags, and trim/export.</string>
     <string name="audio_fade_preview_note">Fade In/Out or Peak Normalization processes PCM16 via C++17 into .m4a (AAC-LC); leave both off to keep original lossless stream bytes.</string>
@@ -270,4 +272,8 @@
     <string name="compress_hevc_title">Use HEVC (H.265)</string>
     <string name="compress_hevc_subtitle">Smaller files at similar quality • Shown only when device supports HEVC encoding</string>
     <string name="studio_delete_recent">Remove item</string>
+    <string name="splitter_merge_with_previous">Merge with previous</string>
+    <string name="splitter_msg_last_merged">Merged last segment into previous</string>
+    <string name="splitter_cover_disable">Disable cover (use first frame)</string>
+    <string name="splitter_msg_custom_cover_cleared">Custom cover removed, using first frame</string>
 </resources>

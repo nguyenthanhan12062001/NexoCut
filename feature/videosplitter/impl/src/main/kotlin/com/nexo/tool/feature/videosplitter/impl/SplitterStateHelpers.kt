@@ -75,6 +75,11 @@ internal class TimeAnchoredCoverStore {
     fun hasFreshAutoThumb(coreStartMs: Long): Boolean =
         autoThumbByStartMs[coreStartMs]?.hasImage == true
 
+    fun clearCustomCovers() {
+        customByAnchorMs.clear()
+        batchCover = null
+    }
+
     fun clear() {
         customByAnchorMs.clear()
         autoThumbByStartMs.clear()

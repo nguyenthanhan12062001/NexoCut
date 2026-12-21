@@ -34,6 +34,7 @@ internal class EglVideoSurfaceBlitter(encoderInputSurface: Surface) : AutoClosea
     private var aTexCoordLoc = 0
     private var uMvpLoc = 0
     private var uStMatrixLoc = 0
+    private var uBrightnessLoc = 0
     private var bitmapProgram = 0
     private var bitmapPosLoc = 0
     private var bitmapTexCoordLoc = 0
@@ -135,7 +136,7 @@ internal class EglVideoSurfaceBlitter(encoderInputSurface: Surface) : AutoClosea
         return true
     }
 
-    fun drawAndSwap(presentationTimeUs: Long) {
+    fun drawAndSwap(presentationTimeUs: Long, brightness: Float = 1f) {
         surfaceTexture.getTransformMatrix(stMatrix)
         GLES20.glClearColor(0f, 0f, 0f, 1f)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
@@ -154,6 +155,7 @@ internal class EglVideoSurfaceBlitter(encoderInputSurface: Surface) : AutoClosea
 
         GLES20.glUniformMatrix4fv(uMvpLoc, 1, false, mvpMatrix, 0)
         GLES20.glUniformMatrix4fv(uStMatrixLoc, 1, false, stMatrix, 0)
+        GLES20.glUniform1f(uBrightnessLoc, brightness.coerceIn(0f, 1f))
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
 
         EGLExt.eglPresentationTimeANDROID(eglDisplay, eglSurface, presentationTimeUs * 1_000L)
@@ -258,6 +260,7 @@ internal class EglVideoSurfaceBlitter(encoderInputSurface: Surface) : AutoClosea
         aTexCoordLoc = GLES20.glGetAttribLocation(program, "aTextureCoord")
         uMvpLoc = GLES20.glGetUniformLocation(program, "uMVPMatrix")
         uStMatrixLoc = GLES20.glGetUniformLocation(program, "uSTMatrix")
+        uBrightnessLoc = GLES20.glGetUniformLocation(program, "uBrightness")
 
         val textures = IntArray(1)
         GLES20.glGenTextures(1, textures, 0)
@@ -343,8 +346,10 @@ internal class EglVideoSurfaceBlitter(encoderInputSurface: Surface) : AutoClosea
             precision mediump float;
             varying vec2 vTextureCoord;
             uniform samplerExternalOES sTexture;
+            uniform float uBrightness;
             void main() {
-                gl_FragColor = texture2D(sTexture, vTextureCoord);
+                vec4 color = texture2D(sTexture, vTextureCoord);
+                gl_FragColor = vec4(color.rgb * uBrightness, color.a);
             }
         """
         const val BITMAP_VERTEX_SHADER = """

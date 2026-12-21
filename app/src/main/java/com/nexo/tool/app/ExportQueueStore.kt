@@ -37,6 +37,7 @@ internal class ExportQueueStore(context: Context) {
                     put("outputPath", job.outputPath.orEmpty())
                     put("errorMessage", job.errorMessage.orEmpty())
                     put("frameAccurate", job.frameAccurate)
+                    put("fadeOutToBlackMs", job.fadeOutToBlackMs)
                     put("embedMode", job.videoCoverEmbedMode.storageKey)
                 }
             )
@@ -82,6 +83,7 @@ internal class ExportQueueStore(context: Context) {
                             outputPath = obj.optString("outputPath").takeIf { it.isNotBlank() },
                             errorMessage = obj.optString("errorMessage").takeIf { it.isNotBlank() },
                             frameAccurate = obj.optBoolean("frameAccurate", false),
+                            fadeOutToBlackMs = obj.optLong("fadeOutToBlackMs", 0L).coerceAtLeast(0L),
                             videoCoverEmbedMode = VideoCoverEmbedMode.fromStorageKey(obj.optString("embedMode"))
                         )
                     )

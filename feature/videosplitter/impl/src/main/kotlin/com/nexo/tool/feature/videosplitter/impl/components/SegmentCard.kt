@@ -16,12 +16,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.MergeType
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,7 +44,8 @@ internal fun SegmentCard(
     onPickCover: () -> Unit,
     onEdit: () -> Unit,
     selected: Boolean = true,
-    onToggleSelected: (() -> Unit)? = null
+    onToggleSelected: (() -> Unit)? = null,
+    onMergeWithPrevious: (() -> Unit)? = null
 ) {
     val overlapSec = segment.appliedOverlapMs / 1000L
     val timeRangeText = "${TimeFormatter.formatMmSs(segment.exportStartMs)} – ${TimeFormatter.formatMmSs(segment.exportEndMs)}"
@@ -70,6 +74,7 @@ internal fun SegmentCard(
             .fillMaxWidth()
             .testTag("segment_card_${segment.index}")
     ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -140,6 +145,28 @@ internal fun SegmentCard(
                     modifier = Modifier.size(20.dp)
                 )
             }
+        }
+        if (onMergeWithPrevious != null) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+            TextButton(
+                onClick = onMergeWithPrevious,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("segment_merge_previous_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MergeType,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = stringResource(R.string.splitter_merge_with_previous),
+                    style = MaterialTheme.typography.labelLarge
+                )
+            }
+        }
         }
     }
 }

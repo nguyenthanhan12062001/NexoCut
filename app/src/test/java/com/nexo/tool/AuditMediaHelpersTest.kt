@@ -1,8 +1,10 @@
 package com.nexo.tool
 
+import com.nexo.tool.core.mediaandroid.LosslessMuxSanitizer
 import com.nexo.tool.core.mediaandroid.MediaIoHelpers
 import com.nexo.tool.core.mediaandroid.RealAudioDspExporter
 import com.nexo.tool.core.nativeengine.ReferenceCoreEngine
+import java.nio.ByteBuffer
 import kotlinx.coroutines.CancellationException
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -195,5 +197,79 @@ class AuditMediaHelpersTest {
         }
 
         assertArrayEquals(reference, chunkedOut)
+    }
+
+    @Test
+    fun `lossless mux sanitizer strips colliding flags, drops leading non-keyframes, and drops negative priming`() {
+        assertEquals(1, LosslessMuxSanitizer.mapExtractorFlagsToBufferFlags(1))
+        assertEquals(1, LosslessMuxSanitizer.mapExtractorFlagsToBufferFlags(1 or 2 or 4))
+        assertEquals(0, LosslessMuxSanitizer.mapExtractorFlagsToBufferFlags(2 or 4))
+
+        val sanitizer = LosslessMuxSanitizer(hasVideoTrack = true, maxBufferedVideoFrames = 4)
+        val emitted = mutableListOf<Triple<Int, Long, Int>>()
+        val buf = ByteBuffer.wrap(byteArrayOf(1, 2, 3, 4))
+        val emit: (Int, ByteBuffer, Int, Long, Int) -> Unit = { track, _, _, pts, flags ->
+            emitted.add(Triple(track, pts, flags))
+        }
+
+        // Negative audio priming, pre-keyframe audio, and leading non-keyframe video must be dropped
+        sanitizer.ingest(dstTrack = 1, isVideo = false, buffer = buf, offset = 0, size = 4, rawPtsUs = -23_220L, rawExtractorFlags = 1, emit = emit)
+        sanitizer.ingest(dstTrack = 1, isVideo = false, buffer = buf, offset = 0, size = 4, rawPtsUs = 0L, rawExtractorFlags = 1, emit = emit)
+        sanitizer.ingest(dstTrack = 0, isVideo = true, buffer = buf, offset = 0, size = 4, rawPtsUs = 0L, rawExtractorFlags = 4, emit = emit)
+
+        // First real IDR keyframe starts output; B-frames with earlier PTS must not flatten to duplicate 0
+        sanitizer.ingest(dstTrack = 0, isVideo = true, buffer = buf, offset = 0, size = 4, rawPtsUs = 66_667L, rawExtractorFlags = 1 or 4, emit = emit)
+        sanitizer.ingest(dstTrack = 0, isVideo = true, buffer = buf, offset = 0, size = 4, rawPtsUs = 0L, rawExtractorFlags = 0, emit = emit)
+        sanitizer.ingest(dstTrack = 0, isVideo = true, buffer = buf, offset = 0, size = 4, rawPtsUs = 33_333L, rawExtractorFlags = 2, emit = emit)
+        sanitizer.ingest(dstTrack = 0, isVideo = true, buffer = buf, offset = 0, size = 4, rawPtsUs = 100_000L, rawExtractorFlags = 0, emit = emit)
+        sanitizer.finish(emit)
+
+        assertEquals(
+            listOf(
+                Triple(0, 66_667L, 1),
+                Triple(0, 0L, 0),
+                Triple(0, 33_333L, 0),
+                Triple(0, 100_000L, 0)
+            ),
+            emitted
+        )
+        assertEquals(4, sanitizer.writtenVideoSamples)
+    }
+
+    @Test
+    fun `lossless mux sanitizer enforces strictly increasing audio pts after flush`() {
+        val sanitizer = LosslessMuxSanitizer(hasVideoTrack = true, maxBufferedVideoFrames = 1)
+        val emitted = mutableListOf<Pair<Int, Long>>()
+        val buf = ByteBuffer.wrap(byteArrayOf(7, 8, 9, 10))
+        val emit: (Int, ByteBuffer, Int, Long, Int) -> Unit = { track, _, _, pts, _ ->
+            emitted.add(track to pts)
+        }
+
+        sanitizer.ingest(0, isVideo = true, buf, 0, 4, rawPtsUs = 0L, rawExtractorFlags = 1, emit = emit)
+        sanitizer.ingest(1, isVideo = false, buf, 0, 4, rawPtsUs = 0L, rawExtractorFlags = 1, emit = emit)
+        sanitizer.ingest(1, isVideo = false, buf, 0, 4, rawPtsUs = 23_220L, rawExtractorFlags = 1, emit = emit)
+        sanitizer.ingest(1, isVideo = false, buf, 0, 4, rawPtsUs = 23_220L, rawExtractorFlags = 1, emit = emit)
+        sanitizer.ingest(1, isVideo = false, buf, 0, 4, rawPtsUs = 10_000L, rawExtractorFlags = 1, emit = emit)
+        sanitizer.ingest(1, isVideo = false, buf, 0, 4, rawPtsUs = 46_440L, rawExtractorFlags = 1, emit = emit)
+        sanitizer.finish(emit)
+
+        assertEquals(listOf(0 to 0L, 1 to 0L, 1 to 23_220L, 1 to 46_440L), emitted)
+    }
+
+    @Test
+    fun `computeFadeOutBrightness ramps linearly to black over trailing window`() {
+        val startUs = 10_000_000L
+        val endUs = 20_000_000L
+        val fadeUs = 1_000_000L
+
+        assertEquals(1f, MediaIoHelpers.computeFadeOutBrightness(18_500_000L, startUs, endUs, fadeUs), 0.0001f)
+        assertEquals(1f, MediaIoHelpers.computeFadeOutBrightness(19_000_000L, startUs, endUs, fadeUs), 0.0001f)
+        assertEquals(0.5f, MediaIoHelpers.computeFadeOutBrightness(19_500_000L, startUs, endUs, fadeUs), 0.0001f)
+        assertEquals(0.1f, MediaIoHelpers.computeFadeOutBrightness(19_900_000L, startUs, endUs, fadeUs), 0.0001f)
+        assertEquals(0f, MediaIoHelpers.computeFadeOutBrightness(20_000_000L, startUs, endUs, fadeUs), 0.0001f)
+        assertEquals(0f, MediaIoHelpers.computeFadeOutBrightness(20_100_000L, startUs, endUs, fadeUs), 0.0001f)
+        assertEquals(1f, MediaIoHelpers.computeFadeOutBrightness(19_900_000L, startUs, endUs, 0L), 0.0001f)
+        // Short clip shorter than fade window clamps effective fade to clip span
+        assertEquals(0.5f, MediaIoHelpers.computeFadeOutBrightness(500_000L, 0L, 1_000_000L, 2_000_000L), 0.0001f)
     }
 }

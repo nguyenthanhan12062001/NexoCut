@@ -3,6 +3,7 @@ package com.nexo.tool
 import com.nexo.tool.core.model.EngineErrorCode
 import com.nexo.tool.core.model.EngineException
 import com.nexo.tool.core.model.ExportJobStatus
+import com.nexo.tool.core.nativeengine.JniNativeBridge
 import com.nexo.tool.core.nativeengine.ReferenceCoreEngine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -166,5 +167,20 @@ class NexoCoreEngineTest {
 
         val pngUdta = engine.buildMp4UdtaCoverBox("image/png", stub).getOrThrow()
         assertEquals(14.toByte(), pngUdta[80])
+    }
+
+    @Test
+    fun `jni bridge fails fast without native library when fallback is disabled`() {
+        val debugBridge = JniNativeBridge(allowFallback = true)
+        assertFalse(debugBridge.isNativeLoaded)
+        assertEquals("jvm-contract-mirror", debugBridge.engineBackendName)
+
+        var threw = false
+        try {
+            JniNativeBridge(allowFallback = false)
+        } catch (_: IllegalStateException) {
+            threw = true
+        }
+        assertTrue(threw)
     }
 }

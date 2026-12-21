@@ -160,6 +160,8 @@
     <string name="splitter_cut_at_playhead">Cắt tại đây (%1$s)</string>
     <string name="splitter_frame_accurate_title">Cắt chính xác từng khung hình</string>
     <string name="splitter_frame_accurate_subtitle">Giải mã &amp; mã hóa lại H.264/AVC chuẩn frame (chậm hơn Keyframe Lossless)</string>
+    <string name="splitter_fade_out_black_title">Mờ đen 1 giây cuối</string>
+    <string name="splitter_fade_out_black_subtitle">Làm tối dần hình ảnh ở 1s cuối mỗi đoạn (tự bật mã hóa lại H.264/AVC)</string>
     <string name="audio_empty_title">Chưa chọn tệp âm thanh hoặc video</string>
     <string name="audio_empty_body">Mở file MP3, M4A hoặc MP4 để xem sóng âm thật, nghe thử Fade In/Out, chỉnh thẻ ID3v2 và cắt xuất.</string>
     <string name="audio_fade_preview_note">Fade In/Out hoặc Chuẩn hóa âm lượng sẽ xử lý PCM16 qua C++17 và xuất .m4a (AAC-LC); tắt cả hai để giữ nguyên luồng âm thanh gốc (lossless).</string>
@@ -270,4 +272,8 @@
     <string name="compress_hevc_title">Nén HEVC (H.265)</string>
     <string name="compress_hevc_subtitle">Dung lượng nhỏ hơn cùng chất lượng • Chỉ hiện khi thiết bị hỗ trợ encoder HEVC</string>
     <string name="studio_delete_recent">Xóa mục này</string>
+    <string name="splitter_merge_with_previous">Gộp vào đoạn trước</string>
+    <string name="splitter_msg_last_merged">Đã gộp đoạn cuối vào đoạn trước</string>
+    <string name="splitter_cover_disable">Tắt chèn ảnh bìa (dùng frame đầu)</string>
+    <string name="splitter_msg_custom_cover_cleared">Đã tắt chèn ảnh bìa, tự lấy frame đầu mỗi đoạn</string>
 </resources>

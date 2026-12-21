@@ -32,6 +32,7 @@ internal object FrameAccurateVideoTrimmer {
         endUs: Long,
         outFile: File,
         coverIntroBitmap: Bitmap? = null,
+        fadeOutDurationUs: Long = 0L,
         checkCancelled: () -> Unit = {},
         onProgress: (Int) -> Unit
     ) {
@@ -146,7 +147,7 @@ internal object FrameAccurateVideoTrimmer {
                     }
                     audioInfo.size = size
                     audioInfo.presentationTimeUs = outPts
-                    audioInfo.flags = audioExtractor.sampleFlags
+                    audioInfo.flags = LosslessMuxSanitizer.mapExtractorFlagsToBufferFlags(audioExtractor.sampleFlags)
                     muxer.writeSampleData(muxAudioTrack, audioBuf, audioInfo)
                     audioExtractor.advance()
                 }
@@ -225,7 +226,8 @@ internal object FrameAccurateVideoTrimmer {
                             decoder.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                             inputDone = true
                         } else {
-                            decoder.queueInputBuffer(inIdx, 0, size, pts, videoExtractor.sampleFlags)
+                            val decFlags = LosslessMuxSanitizer.mapExtractorFlagsToBufferFlags(videoExtractor.sampleFlags)
+                            decoder.queueInputBuffer(inIdx, 0, size, pts, decFlags)
                             videoExtractor.advance()
                         }
                     }
@@ -241,7 +243,11 @@ internal object FrameAccurateVideoTrimmer {
                         decoder.releaseOutputBuffer(decIdx, inRange)
                         if (inRange && blitter.awaitNewImage()) {
                             firstFrameWritten = true
-                            blitter.drawAndSwap(ptsOffsetUs + (pts - startUs).coerceAtLeast(0L))
+                            val brightness = MediaIoHelpers.computeFadeOutBrightness(pts, startUs, endUs, fadeOutDurationUs)
+                            blitter.drawAndSwap(
+                                presentationTimeUs = ptsOffsetUs + (pts - startUs).coerceAtLeast(0L),
+                                brightness = brightness
+                            )
                         }
                         if (eos || pts > endUs) {
                             decoderDone = true

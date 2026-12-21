@@ -28,7 +28,7 @@ import kotlinx.coroutines.flow.asStateFlow
 internal class NexoAppHostViewModel(appContext: Context) : ViewModel() {
 
     val dispatchers = DefaultDispatcherProvider()
-    val coreEngine = JniNativeBridge()
+    val coreEngine = JniNativeBridge(allowFallback = BuildConfig.DEBUG)
     val settingsRepo = AndroidSettingsRepository(appContext)
     val presetsRepo = AndroidPresetsRepository(appContext)
     val recentStore = RecentProjectsStore(appContext)

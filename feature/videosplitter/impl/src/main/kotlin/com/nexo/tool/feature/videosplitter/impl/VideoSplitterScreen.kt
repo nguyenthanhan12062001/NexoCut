@@ -18,7 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -305,7 +305,8 @@ fun VideoSplitterScreen(
                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                             )
                         },
-                        onSelectEmbedMode = onSelectVideoCoverEmbedMode
+                        onSelectEmbedMode = onSelectVideoCoverEmbedMode,
+                        onClearCustomCovers = { onEvent(VideoSplitterUiEvent.ClearCustomCovers) }
                     )
                 }
                 item {
@@ -316,11 +317,15 @@ fun VideoSplitterScreen(
                     )
                 }
             }
-            items(state.segments, key = { it.index }) { segment ->
+            itemsIndexed(state.segments, key = { _, seg -> seg.index }) { idx, segment ->
+                val isMergeableTail = idx == state.segments.lastIndex && state.segments.size >= 2
                 SegmentCard(
                     segment = segment,
                     selected = segment.index !in state.deselectedSegmentIndices,
                     onToggleSelected = { onEvent(VideoSplitterUiEvent.ToggleSegmentSelected(segment.index)) },
+                    onMergeWithPrevious = if (isMergeableTail) {
+                        { onEvent(VideoSplitterUiEvent.MergeLastTwoSegments) }
+                    } else null,
                     onPickCover = {
                         pendingCoverTarget = segment.index
                         onEvent(VideoSplitterUiEvent.PrepareCoverTarget(segment.index))

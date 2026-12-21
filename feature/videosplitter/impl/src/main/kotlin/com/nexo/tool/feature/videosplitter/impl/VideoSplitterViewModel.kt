@@ -33,6 +33,7 @@ class VideoSplitterViewModel(
 
     private val coverByIndex = mutableMapOf<Int, CoverRef>()
     private val customCoverIndices = mutableSetOf<Int>()
+    private val extractedFrameTimestamps = mutableMapOf<Int, Long>()
     private var batchCoverRef: CoverRef? = null
 
     private val _uiState = MutableStateFlow(
@@ -255,6 +256,7 @@ class VideoSplitterViewModel(
                 onSuccess = { info ->
                     coverByIndex.clear()
                     customCoverIndices.clear()
+                    extractedFrameTimestamps.clear()
                     batchCoverRef = null
                     val safeDuration = info.durationMs.coerceAtLeast(1_000L)
                     val defaultSegMs = (safeDuration / 3L).coerceIn(5_000L, 60_000L)
@@ -290,7 +292,7 @@ class VideoSplitterViewModel(
         }
     }
 
-    private fun recomputePlan(extractRealThumbnails: Boolean = false) {
+    private fun recomputePlan(extractRealThumbnails: Boolean = _uiState.value.hasRealSource) {
         val snapshot = _uiState.value
         viewModelScope.launch {
             val result = withContext(dispatchers.default) {
@@ -322,16 +324,19 @@ class VideoSplitterViewModel(
                     val sourceUri = snapshot.sourceUriString
                     if (extractRealThumbnails && !sourceUri.isNullOrBlank()) {
                         hydrated.forEach { seg ->
-                            if (seg.index !in customCoverIndices && batchCoverRef == null) {
+                            val alreadyFresh = extractedFrameTimestamps[seg.index] == seg.exportStartMs &&
+                                coverByIndex[seg.index]?.hasImage == true
+                            if (seg.index !in customCoverIndices && batchCoverRef == null && !alreadyFresh) {
                                 launch {
                                     val thumbUri = mediaRepository.extractVideoFrame(
                                         uriString = sourceUri,
                                         timeUs = seg.exportStartMs.coerceAtLeast(0L) * 1_000L,
-                                        fileName = "seg_${sourceUri.hashCode()}_${seg.index}.jpg"
+                                        fileName = "seg_${sourceUri.hashCode().toUInt()}_${seg.index}_${seg.exportStartMs}.jpg"
                                     )
                                     if (thumbUri != null && seg.index !in customCoverIndices && batchCoverRef == null) {
                                         val ref = CoverRef(CoverSourceKind.URI, thumbUri, isCustomCover = false)
                                         coverByIndex[seg.index] = ref
+                                        extractedFrameTimestamps[seg.index] = seg.exportStartMs
                                         _uiState.update { st ->
                                             st.copy(
                                                 segments = st.segments.map { cur ->

@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import com.nexo.tool.core.model.CoverRef
 import com.nexo.tool.core.model.CoverSourceKind
 import com.nexo.tool.core.model.SplitMode
+import com.nexo.tool.core.model.VideoCoverEmbedMode
 import com.nexo.tool.core.ui.R
 import com.nexo.tool.core.ui.theme.NexoViolet
 import com.nexo.tool.feature.videosplitter.api.VideoSplitterUiEvent
@@ -68,7 +69,9 @@ fun VideoSplitterScreen(
     onEvent: (VideoSplitterUiEvent) -> Unit,
     onBack: () -> Unit,
     onShowHelp: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    videoCoverEmbedMode: VideoCoverEmbedMode = VideoCoverEmbedMode.MP4_METADATA_ATOM,
+    onSelectVideoCoverEmbedMode: (VideoCoverEmbedMode) -> Unit = {}
 ) {
     BackHandler { onBack() }
 
@@ -291,13 +294,16 @@ fun VideoSplitterScreen(
                     BatchCoverBannerCard(
                         batchCover = state.batchCover,
                         segmentCount = state.segments.size,
+                        hasAnyCustomCover = state.segments.any { it.cover.isCustomCover },
+                        embedMode = videoCoverEmbedMode,
                         onPickBatchCover = {
                             pendingCoverTarget = 0
                             onEvent(VideoSplitterUiEvent.PrepareCoverTarget(0))
                             photoPickerLauncher.launch(
                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                             )
-                        }
+                        },
+                        onSelectEmbedMode = onSelectVideoCoverEmbedMode
                     )
                 }
             }

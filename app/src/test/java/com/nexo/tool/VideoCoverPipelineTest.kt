@@ -178,6 +178,38 @@ class VideoCoverPipelineTest {
         assertTrue(queuedJobs.all { it.cover.isCustomCover })
     }
 
+    @Test
+    fun `splitter extracts thumbnails for newly added segments after duration change and keeps job cover`() = runTest(testDispatcher) {
+        val queuedJobs = mutableListOf<ExportJob>()
+        val fakeRepo = FakeSplitMediaRepo { VideoCoverEmbedMode.MP4_METADATA_ATOM }
+        val testDispatchers = object : DispatcherProvider {
+            override val main = testDispatcher
+            override val default = testDispatcher
+            override val io = testDispatcher
+        }
+        val vm = VideoSplitterViewModel(
+            coreEngine = engine,
+            mediaRepository = fakeRepo,
+            dispatchers = testDispatchers,
+            onJobsQueued = { queuedJobs.addAll(it) }
+        )
+
+        vm.onEvent(VideoSplitterUiEvent.PickSourceVideo("content://media/video/1"))
+        advanceUntilIdle()
+        assertEquals(3, vm.uiState.value.segments.size)
+        assertTrue(vm.uiState.value.segments.all { it.cover.hasImage && !it.cover.isCustomCover })
+
+        vm.onEvent(VideoSplitterUiEvent.AdjustSegmentDuration(-15_000L))
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.segments.size > 3)
+        assertTrue(vm.uiState.value.segments.all { it.cover.hasImage && !it.cover.isCustomCover })
+
+        vm.onEvent(VideoSplitterUiEvent.RequestBatchExport)
+        advanceUntilIdle()
+        assertEquals(vm.uiState.value.segments.size, queuedJobs.size)
+        assertTrue(queuedJobs.all { it.cover.hasImage && !it.cover.isCustomCover })
+    }
+
     private class FakeSplitMediaRepo(
         private val embedModeProvider: () -> VideoCoverEmbedMode
     ) : com.nexo.tool.core.mediaandroid.MediaPipelineRepository {
@@ -214,7 +246,7 @@ class VideoCoverPipelineTest {
                 mediaType = ExportMediaType.VIDEO_PART,
                 status = ExportJobStatus.QUEUED,
                 progressPercent = 0,
-                cover = if (seg.cover.isCustomCover) seg.cover else CoverRef(),
+                cover = seg.cover,
                 sourceUriString = sourceUriString,
                 exportStartMs = seg.exportStartMs,
                 exportEndMs = seg.exportEndMs,

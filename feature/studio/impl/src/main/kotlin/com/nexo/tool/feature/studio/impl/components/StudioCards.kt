@@ -237,6 +237,7 @@ internal fun RecentProjectRow(
                 cover = project.cover,
                 contentDescription = project.fileName,
                 isAudioFallback = project.isAudio,
+                fallbackMediaUriString = if (!project.isAudio) (project.outputPath ?: project.sourceUriString) else null,
                 modifier = Modifier
                     .width(68.dp)
                     .height(44.dp)

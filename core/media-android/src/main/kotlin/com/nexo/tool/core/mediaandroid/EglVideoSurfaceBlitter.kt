@@ -35,6 +35,7 @@ internal class EglVideoSurfaceBlitter(encoderInputSurface: Surface) : AutoClosea
     private var bitmapProgram = 0
     private var bitmapPosLoc = 0
     private var bitmapTexCoordLoc = 0
+    private var bitmapSamplerLoc = 0
     private var bitmapTextureId = 0
 
     private val stMatrix = FloatArray(16)
@@ -171,11 +172,15 @@ internal class EglVideoSurfaceBlitter(encoderInputSurface: Surface) : AutoClosea
         }
         GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bitmap, 0)
 
+        if (bitmap.width > 0 && bitmap.height > 0) {
+            GLES20.glViewport(0, 0, bitmap.width, bitmap.height)
+        }
         GLES20.glClearColor(0f, 0f, 0f, 1f)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
         GLES20.glUseProgram(bitmapProgram)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, bitmapTextureId)
+        GLES20.glUniform1i(bitmapSamplerLoc, 0)
 
         bitmapQuadVertices.position(0)
         GLES20.glVertexAttribPointer(bitmapPosLoc, 3, GLES20.GL_FLOAT, false, 20, bitmapQuadVertices)
@@ -236,6 +241,8 @@ internal class EglVideoSurfaceBlitter(encoderInputSurface: Surface) : AutoClosea
         program = GLES20.glCreateProgram().also { prog ->
             GLES20.glAttachShader(prog, vShader)
             GLES20.glAttachShader(prog, fShader)
+            GLES20.glBindAttribLocation(prog, 0, "aPosition")
+            GLES20.glBindAttribLocation(prog, 1, "aTextureCoord")
             GLES20.glLinkProgram(prog)
             val linked = IntArray(1)
             GLES20.glGetProgramiv(prog, GLES20.GL_LINK_STATUS, linked, 0)
@@ -260,6 +267,8 @@ internal class EglVideoSurfaceBlitter(encoderInputSurface: Surface) : AutoClosea
         bitmapProgram = GLES20.glCreateProgram().also { prog ->
             GLES20.glAttachShader(prog, bVShader)
             GLES20.glAttachShader(prog, bFShader)
+            GLES20.glBindAttribLocation(prog, 0, "aPosition")
+            GLES20.glBindAttribLocation(prog, 1, "aTextureCoord")
             GLES20.glLinkProgram(prog)
             val linked = IntArray(1)
             GLES20.glGetProgramiv(prog, GLES20.GL_LINK_STATUS, linked, 0)
@@ -267,6 +276,7 @@ internal class EglVideoSurfaceBlitter(encoderInputSurface: Surface) : AutoClosea
         }
         bitmapPosLoc = GLES20.glGetAttribLocation(bitmapProgram, "aPosition")
         bitmapTexCoordLoc = GLES20.glGetAttribLocation(bitmapProgram, "aTextureCoord")
+        bitmapSamplerLoc = GLES20.glGetUniformLocation(bitmapProgram, "sTexture")
     }
 
     private fun compileShader(type: Int, source: String): Int =

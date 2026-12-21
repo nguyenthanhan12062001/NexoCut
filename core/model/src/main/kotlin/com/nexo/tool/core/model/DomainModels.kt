@@ -184,7 +184,8 @@ data class VideoCompressPlan(
     val targetBitrateBps: Int,
     val keepAudio: Boolean,
     val outputBaseName: String,
-    val targetFps: Int = 0
+    val targetFps: Int = 0,
+    val cover: CoverRef = CoverRef()
 )
 
 data class ToolPreset(

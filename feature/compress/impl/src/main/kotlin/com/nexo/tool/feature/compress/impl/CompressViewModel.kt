@@ -120,7 +120,8 @@ class CompressViewModel(
                 targetBitrateBps = state.effectiveBitrateBps,
                 keepAudio = state.keepAudio,
                 outputBaseName = state.outputBaseName,
-                targetFps = state.targetFps
+                targetFps = state.targetFps,
+                cover = state.cover
             )
             val job = mediaRepository.buildCompressJob(plan)
             onJobQueued(job)

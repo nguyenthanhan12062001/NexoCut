@@ -107,7 +107,6 @@ class DefaultMediaPipelineRepository(
         val embedMode = videoCoverEmbedModeProvider()
         segments.map { seg ->
             val pair = coreEngine.buildSegmentArtifactNames(baseFileName, seg.index, "mp4", "jpg")
-            val customCover = if (seg.cover.isCustomCover) seg.cover else CoverRef()
             ExportJob(
                 id = "vid_${baseFileName}_${seg.index}_${System.nanoTime()}",
                 fileName = pair.mediaFileName,
@@ -115,7 +114,7 @@ class DefaultMediaPipelineRepository(
                 mediaType = ExportMediaType.VIDEO_PART,
                 status = ExportJobStatus.QUEUED,
                 progressPercent = 0,
-                cover = customCover,
+                cover = seg.cover,
                 sourceUriString = sourceUriString,
                 exportStartMs = seg.exportStartMs,
                 exportEndMs = seg.exportEndMs,
@@ -180,6 +179,7 @@ class DefaultMediaPipelineRepository(
                 mediaType = ExportMediaType.COMPRESS_VIDEO,
                 status = ExportJobStatus.QUEUED,
                 progressPercent = 0,
+                cover = plan.cover,
                 sourceUriString = plan.sourceUriString,
                 compressPlan = plan
             )

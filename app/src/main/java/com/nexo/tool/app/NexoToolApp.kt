@@ -271,6 +271,10 @@ private fun NexoToolContent(
                             infoTitle = resources.getString(R.string.help_splitter_title)
                             infoBody = resources.getString(R.string.help_splitter_body)
                             showInfoDialog = true
+                        },
+                        videoCoverEmbedMode = settingsState.videoCoverEmbedMode,
+                        onSelectVideoCoverEmbedMode = { mode ->
+                            settingsVm.onEvent(SettingsUiEvent.SelectVideoCoverEmbedMode(mode))
                         }
                     )
                 }

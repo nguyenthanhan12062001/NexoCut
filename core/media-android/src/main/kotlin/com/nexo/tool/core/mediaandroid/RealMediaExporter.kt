@@ -5,6 +5,7 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Environment
 import android.provider.DocumentsContract
@@ -51,7 +52,7 @@ object RealMediaExporter {
         val startUs = job.exportStartMs.coerceAtLeast(0L) * 1_000L
         val endUs = job.exportEndMs.coerceAtLeast(job.exportStartMs + 500L) * 1_000L
         val spanUs = (endUs - startUs).coerceAtLeast(1_000L)
-        val customCoverUri = job.cover.uriString?.takeIf { job.cover.hasImage }
+        val customCoverUri = job.cover.uriString?.takeIf { job.cover.isCustomCover && job.cover.hasImage }
         val useIntroFrame = job.videoCoverEmbedMode == VideoCoverEmbedMode.VIDEO_INTRO_FRAME && customCoverUri != null
         val introBitmap = if (useIntroFrame) Id3CoverEmbedder.loadCoverBitmap(context, customCoverUri) else null
 
@@ -146,6 +147,14 @@ object RealMediaExporter {
             workingFile.delete()
             ExportedMediaFile(location = mediaUri.toString(), displayName = job.fileName)
         } else {
+            runCatching {
+                MediaScannerConnection.scanFile(
+                    context.applicationContext,
+                    arrayOf(workingFile.absolutePath),
+                    arrayOf("video/mp4"),
+                    null
+                )
+            }
             ExportedMediaFile(location = workingFile.absolutePath, displayName = workingFile.name)
         }
         onProgress(100)

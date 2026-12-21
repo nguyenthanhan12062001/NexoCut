@@ -236,9 +236,9 @@
     <string name="settings_video_cover_subtitle">Chọn cách nhúng ảnh bìa vào tệp .mp4 khi xuất video</string>
     <string name="settings_video_cover_default_badge">Mặc định</string>
     <string name="settings_video_cover_option_atom_title">Nhúng MP4 Metadata (covr)</string>
-    <string name="settings_video_cover_option_atom_subtitle">Gắn thẻ ảnh bìa trực tiếp vào container .mp4, giữ tốc độ cắt nhanh không cần mã hóa lại</string>
+    <string name="settings_video_cover_option_atom_subtitle">Gắn thẻ ảnh bìa vào container .mp4 giữ tốc độ cắt lossless. Lưu ý: Tệp &amp; Thư viện Android chỉ lấy frame đầu của video làm ảnh thu nhỏ chứ không đọc thẻ covr</string>
     <string name="settings_video_cover_option_frame_title">Chèn khung hình đầu Video</string>
-    <string name="settings_video_cover_option_frame_subtitle">Render ảnh bìa thành 0.5s mở đầu luồng H.264/AVC (mọi trình phát đều hiển thị ảnh bìa ở frame đầu)</string>
+    <string name="settings_video_cover_option_frame_subtitle">Render ảnh bìa thành 0.5s mở đầu luồng H.264/AVC để Trình quản lý tệp, Thư viện Android &amp; mọi trình phát hiển thị đúng ảnh thu nhỏ</string>
     <string name="settings_video_cover_saved_snackbar">Đã đổi chế độ ảnh bìa: %1$s</string>
     <string name="splitter_batch_cover_title">Ảnh bìa hàng loạt</string>
     <string name="splitter_batch_cover_subtitle_empty">Chọn 1 ảnh để chèn tự động cho tất cả %1$d đoạn video</string>
@@ -246,4 +246,8 @@
     <string name="splitter_batch_cover_pick">Chọn ảnh</string>
     <string name="splitter_batch_cover_applied">Đã áp dụng ảnh bìa cho toàn bộ %1$d đoạn</string>
     <string name="splitter_segment_custom_cover_badge">Đã gắn ảnh bìa</string>
+    <string name="splitter_cover_mode_atom_hint">Đang dùng MP4 Metadata (covr) • Android Tệp/Thư viện cần Khung hình đầu để hiện ảnh thu nhỏ</string>
+    <string name="splitter_cover_mode_frame_hint">Đang dùng Khung hình đầu 0.5s • Hiện ảnh thu nhỏ trực tiếp trên Android &amp; trình phát</string>
+    <string name="splitter_cover_mode_switch_frame">Bật Khung hình đầu</string>
+    <string name="splitter_cover_mode_switch_atom">Dùng Metadata (covr)</string>
 </resources>

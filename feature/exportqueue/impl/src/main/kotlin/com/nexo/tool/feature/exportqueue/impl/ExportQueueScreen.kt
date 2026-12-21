@@ -247,6 +247,7 @@ private fun QueueJobCard(
                 cover = job.cover,
                 contentDescription = job.fileName,
                 isAudioFallback = !isVideo,
+                fallbackMediaUriString = if (isVideo) (job.outputPath ?: job.sourceUriString) else null,
                 modifier = Modifier
                     .size(56.dp)
                     .clip(RoundedCornerShape(12.dp))

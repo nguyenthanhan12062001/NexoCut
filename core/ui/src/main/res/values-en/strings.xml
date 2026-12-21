@@ -236,9 +236,9 @@
     <string name="settings_video_cover_subtitle">Choose how cover images are embedded into exported .mp4 clips</string>
     <string name="settings_video_cover_default_badge">Default</string>
     <string name="settings_video_cover_option_atom_title">Embed MP4 Metadata (covr)</string>
-    <string name="settings_video_cover_option_atom_subtitle">Writes cover art directly into the .mp4 container atom while keeping fast lossless split speed</string>
+    <string name="settings_video_cover_option_atom_subtitle">Writes cover art into the .mp4 container atom for fast lossless split. Note: Android Files &amp; Gallery read frame 0 for thumbnails and ignore covr tags</string>
     <string name="settings_video_cover_option_frame_title">Prepend Video Intro Frame</string>
-    <string name="settings_video_cover_option_frame_subtitle">Renders cover art as a 0.5s opening H.264/AVC frame so every player shows the cover immediately</string>
+    <string name="settings_video_cover_option_frame_subtitle">Renders cover art as a 0.5s H.264/AVC opening frame so Android Files, Gallery &amp; all players display the cover thumbnail</string>
     <string name="settings_video_cover_saved_snackbar">Video cover mode set to: %1$s</string>
     <string name="splitter_batch_cover_title">Batch cover art</string>
     <string name="splitter_batch_cover_subtitle_empty">Pick one image to apply across all %1$d segments</string>
@@ -246,4 +246,8 @@
     <string name="splitter_batch_cover_pick">Pick cover</string>
     <string name="splitter_batch_cover_applied">Applied cover art to all %1$d segments</string>
     <string name="splitter_segment_custom_cover_badge">Custom cover</string>
+    <string name="splitter_cover_mode_atom_hint">Using MP4 Metadata (covr) • Switch to Intro Frame for Android Files/Gallery thumbnails</string>
+    <string name="splitter_cover_mode_frame_hint">Using 0.5s Intro Frame • Displays your cover thumbnail across Android Files &amp; players</string>
+    <string name="splitter_cover_mode_switch_frame">Use Intro Frame</string>
+    <string name="splitter_cover_mode_switch_atom">Use Metadata (covr)</string>
 </resources>

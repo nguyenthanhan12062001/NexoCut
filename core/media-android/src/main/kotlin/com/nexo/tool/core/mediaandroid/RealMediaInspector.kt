@@ -103,15 +103,36 @@ object RealMediaInspector {
         val uri = Uri.parse(uriString)
         val retriever = MediaMetadataRetriever()
         try {
-            retriever.setDataSource(context, uri)
-            val bitmap = retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            if (uri.scheme == "file" && !uri.path.isNullOrBlank()) {
+                retriever.setDataSource(uri.path)
+            } else if (uri.scheme == null && uriString.startsWith("/")) {
+                retriever.setDataSource(uriString)
+            } else {
+                retriever.setDataSource(context, uri)
+            }
+            val rawBitmap = retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                ?: retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_NEXT_SYNC)
+                ?: retriever.getFrameAtTime(-1L)
                 ?: return@runCatching null
+            val maxSide = maxOf(rawBitmap.width, rawBitmap.height)
+            val thumb = if (maxSide > 480) {
+                val ratio = 480f / maxSide.toFloat()
+                android.graphics.Bitmap.createScaledBitmap(
+                    rawBitmap,
+                    (rawBitmap.width * ratio).toInt().coerceAtLeast(1),
+                    (rawBitmap.height * ratio).toInt().coerceAtLeast(1),
+                    true
+                )
+            } else {
+                rawBitmap
+            }
             val dir = File(context.cacheDir, "nexocut_thumbs").apply { mkdirs() }
             val outFile = File(dir, fileName)
             outFile.outputStream().use { out ->
-                bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, out)
+                thumb.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, out)
             }
-            bitmap.recycle()
+            if (thumb !== rawBitmap) thumb.recycle()
+            rawBitmap.recycle()
             Uri.fromFile(outFile).toString()
         } finally {
             runCatching { retriever.release() }
@@ -130,7 +151,11 @@ object RealMediaInspector {
         val safeKey = cacheKey.replace(Regex("[^A-Za-z0-9_-]"), "_")
         val outFile = File(dir, "picked_${safeKey}_${uriString.hashCode().toUInt()}.jpg")
 
-        val decoded = android.graphics.BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size)
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, bounds)
+        val sample = computeInSampleSize(bounds.outWidth, bounds.outHeight, 1280)
+        val decodeOpts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+        val decoded = android.graphics.BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, decodeOpts)
         if (decoded != null) {
             val maxSide = maxOf(decoded.width, decoded.height)
             val scaled = if (maxSide > 1280) {
@@ -154,6 +179,16 @@ object RealMediaInspector {
         }
         Uri.fromFile(outFile).toString()
     }.getOrNull()
+
+    private fun computeInSampleSize(width: Int, height: Int, maxTargetPx: Int): Int {
+        var inSampleSize = 1
+        var longest = maxOf(width, height)
+        while (longest / 2 >= maxTargetPx && inSampleSize < 32) {
+            inSampleSize *= 2
+            longest /= 2
+        }
+        return inSampleSize
+    }
 
     /**
      * Decodes a real audio track into normalized amplitude buckets for the waveform canvas.

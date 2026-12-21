@@ -7,31 +7,40 @@
     "betaPattern": "^v\\d+\\.\\d+\\.\\d+-beta\\.\\d+$",
     "stablePattern": "^v\\d+\\.\\d+\\.\\d+$"
   },
-  "maxIssuedVersionCode": 6,
+  "maxIssuedVersionCode": 8,
   "defaultChannel": "stable",
   "channels": {
     "stable": {
-      "versionName": "1.4.0",
-      "versionCode": 5,
+      "versionName": "1.5.0",
+      "versionCode": 7,
       "minSupportedVersionCode": 1,
       "status": "draft",
-      "releaseTag": "v1.4.0",
+      "releaseTag": "v1.5.0",
       "releaseDate": "2026-12-20",
       "markAsLatest": true,
-      "releaseNotes": "Nâng cấp v1.4.0: Sửa lỗi nút chọn ảnh bìa từng đoạn (lưu trạng thái qua Activity recreation & cache cục bộ ảnh Photo Picker), bổ sung nút Chèn ảnh bìa hàng loạt cho toàn bộ các đoạn video, nhúng trực tiếp ảnh bìa vào tệp .mp4 (loại bỏ file .jpg rời) với 2 chế độ tùy chọn trong Cài đặt: (1) Nhúng MP4 Metadata atom covr qua C++17 (mặc định) và (2) Chèn khung hình mở đầu 0.5s H.264/AVC qua EGL14/MediaCodec."
+      "releaseNotes": "Nâng cấp v1.5.0: Hoàn thiện hệ thống quản lý ảnh thu nhỏ video (hỗ trợ cả Chế độ MP4 metadata covr và Chế độ Chèn khung hình đầu 0.5s), tự động trích xuất lại ảnh thu nhỏ khi thay đổi thời lượng đoạn, đồng thời tối ưu hiệu năng decode & quét MediaScanner."
     },
     "beta": {
-      "versionName": "1.5.0-beta.1",
-      "versionCode": 6,
+      "versionName": "1.6.0-beta.1",
+      "versionCode": 8,
       "minSupportedVersionCode": 1,
       "status": "draft",
-      "releaseTag": "v1.5.0-beta.1",
+      "releaseTag": "v1.6.0-beta.1",
       "releaseDate": "2026-12-20",
       "markAsLatest": false,
-      "releaseNotes": "Nhánh Beta chuẩn bị chu kỳ kế tiếp sau v1.4.0 với pipeline nhúng ảnh bìa MP4 (covr metadata / intro frame)."
+      "releaseNotes": "Nhánh Beta chuẩn bị chu kỳ kế tiếp sau v1.5.0."
     }
   },
   "history": [
+    {
+      "channel": "stable",
+      "versionName": "1.4.0",
+      "versionCode": 5,
+      "releaseTag": "v1.4.0",
+      "releaseDate": "2026-12-20",
+      "status": "released",
+      "releaseNotes": "Nâng cấp v1.4.0: Sửa lỗi nút chọn ảnh bìa từng đoạn, bổ sung chèn ảnh bìa hàng loạt và 2 chế độ nhúng ảnh bìa MP4."
+    },
     {
       "channel": "stable",
       "versionName": "1.3.0",

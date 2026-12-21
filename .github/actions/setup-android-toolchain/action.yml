@@ -1,5 +1,5 @@
 name: "Setup Android Toolchain"
-description: "Configures JDK and Gradle caching without upgrading project AGP/Kotlin/Gradle/SDK versions."
+description: "Configures JDK, Gradle caching, and cached Robolectric SDK 36 runtime artifact without upgrading project AGP/Kotlin/Gradle/SDK versions."
 inputs:
   java-version:
     description: "JDK version used to run Gradle and Robolectric SDK 36 (project compileOptions remains Java 11)"
@@ -18,3 +18,48 @@ runs:
     - name: Ensure gradlew is executable
       shell: bash
       run: chmod +x ./gradlew
+
+    - name: Cache Robolectric SDK 36 runtime
+      id: robolectric-cache
+      uses: actions/cache@v4
+      with:
+        path: ~/.m2/repository/org/robolectric/android-all-instrumented/16-robolectric-13921718-i7
+        key: robolectric-android-all-16-robolectric-13921718-i7
+
+    - name: Pre-fetch Robolectric SDK 36 runtime with retries
+      if: steps.robolectric-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        ARTIFACT="android-all-instrumented-16-robolectric-13921718-i7"
+        REL_PATH="org/robolectric/android-all-instrumented/16-robolectric-13921718-i7"
+        DEST="${HOME}/.m2/repository/${REL_PATH}"
+        mkdir -p "${DEST}"
+
+        download_with_fallback() {
+          local file="$1"
+          local target="${DEST}/${file}"
+          local urls=(
+            "https://maven-central.storage-download.googleapis.com/maven2/${REL_PATH}/${file}"
+            "https://repo.maven.apache.org/maven2/${REL_PATH}/${file}"
+          )
+          for url in "${urls[@]}"; do
+            if curl -fsSL --retry 4 --retry-delay 3 --retry-all-errors --connect-timeout 20 --max-time 300 -o "${target}.tmp" "${url}"; then
+              mv "${target}.tmp" "${target}"
+              return 0
+            fi
+            rm -f "${target}.tmp"
+          done
+          echo "::error::Failed to download ${file} from all Maven mirrors"
+          return 1
+        }
+
+        for ext in ".pom" ".pom.sha512" ".jar" ".jar.sha512"; do
+          download_with_fallback "${ARTIFACT}${ext}"
+        done
+
+        (
+          cd "${DEST}"
+          echo "$(tr -d '[:space:]' < "${ARTIFACT}.pom.sha512")  ${ARTIFACT}.pom" | sha512sum -c -
+          echo "$(tr -d '[:space:]' < "${ARTIFACT}.jar.sha512")  ${ARTIFACT}.jar" | sha512sum -c -
+        )

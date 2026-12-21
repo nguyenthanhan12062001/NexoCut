@@ -14,7 +14,6 @@ import com.nexo.tool.core.model.ExportJob
 import com.nexo.tool.core.model.VideoCoverEmbedMode
 import com.nexo.tool.core.nativeengine.NexoCoreEngine
 import java.io.File
-import java.nio.ByteBuffer
 
 data class ExportedMediaFile(
     val location: String,
@@ -23,11 +22,10 @@ data class ExportedMediaFile(
 
 /**
  * On-device lossless media trimming & muxing using Android MediaExtractor + MediaMuxer.
- * Saves to either a user-selected SAF folder (zero broad permissions) or app-specific storage.
+ * Saves atomically via .tmp files with orientation preservation, dynamic buffers, streaming MP3,
+ * unique filenames, free-space validation, and cooperative cancellation.
  */
 object RealMediaExporter {
-
-    private const val COPY_BUFFER_BYTES = 1024 * 1024 // 1 MB
 
     fun resolveOutputDirectory(context: Context, isAudio: Boolean): File {
         val type = if (isAudio) Environment.DIRECTORY_MUSIC else Environment.DIRECTORY_MOVIES
@@ -40,14 +38,19 @@ object RealMediaExporter {
         coreEngine: NexoCoreEngine,
         job: ExportJob,
         customOutputTreeUri: String? = null,
+        checkCancelled: () -> Unit = {},
         onProgress: (Int) -> Unit
-    ): Result<ExportedMediaFile> = runCatching {
+    ): Result<ExportedMediaFile> = MediaIoHelpers.runCancellableCatching {
+        checkCancelled()
         val sourceUri = Uri.parse(requireNotNull(job.sourceUriString) { "Missing source video URI" })
         val useSaf = !customOutputTreeUri.isNullOrBlank()
         val targetDir = if (useSaf) File(context.cacheDir, "saf_export").apply { mkdirs() }
         else resolveOutputDirectory(context, isAudio = false)
-        val workingFile = File(targetDir, job.fileName)
-        if (workingFile.exists()) workingFile.delete()
+        MediaIoHelpers.checkAvailableSpace(targetDir, estimateSourceSpanBytes(context, sourceUri, job.exportEndMs - job.exportStartMs))
+
+        val desiredFinal = if (useSaf) File(targetDir, job.fileName)
+        else MediaIoHelpers.resolveUniqueOutputFile(targetDir, job.fileName)
+        val tempFile = MediaIoHelpers.createTempWorkingFile(desiredFinal)
 
         val startUs = job.exportStartMs.coerceAtLeast(0L) * 1_000L
         val endUs = job.exportEndMs.coerceAtLeast(job.exportStartMs + 500L) * 1_000L
@@ -63,102 +66,146 @@ object RealMediaExporter {
                     sourceUri = sourceUri,
                     startUs = startUs,
                     endUs = endUs,
-                    outFile = workingFile,
+                    outFile = tempFile,
                     coverIntroBitmap = introBitmap,
+                    checkCancelled = checkCancelled,
                     onProgress = onProgress
                 )
             } else {
-            val extractor = MediaExtractor()
-            var muxer: MediaMuxer? = null
-            try {
-                extractor.setDataSource(context, sourceUri, null)
-                val trackIndexMap = mutableMapOf<Int, Int>()
-                muxer = MediaMuxer(workingFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-
-                for (i in 0 until extractor.trackCount) {
-                    val format = extractor.getTrackFormat(i)
-                    val mime = format.getString(MediaFormat.KEY_MIME).orEmpty()
-                    if (mime.startsWith("video/") || mime.startsWith("audio/")) {
-                        extractor.selectTrack(i)
-                        trackIndexMap[i] = muxer.addTrack(format)
-                    }
-                }
-                require(trackIndexMap.isNotEmpty()) { "No video or audio tracks found in source file" }
-
-                muxer.start()
-                onProgress(12)
-
-                extractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
-                val buffer = ByteBuffer.allocate(COPY_BUFFER_BYTES)
-                val bufferInfo = MediaCodec.BufferInfo()
-                var lastReported = 12
-                var firstPtsOffsetUs = Long.MIN_VALUE
-
-                while (true) {
-                    bufferInfo.offset = 0
-                    val sampleSize = extractor.readSampleData(buffer, 0)
-                    if (sampleSize < 0) break
-                    val sampleTimeUs = extractor.sampleTime
-                    if (sampleTimeUs > endUs) break
-
-                    val dstTrack = trackIndexMap[extractor.sampleTrackIndex]
-                    if (dstTrack != null) {
-                        if (firstPtsOffsetUs == Long.MIN_VALUE) firstPtsOffsetUs = sampleTimeUs
-                        bufferInfo.size = sampleSize
-                        bufferInfo.presentationTimeUs = (sampleTimeUs - firstPtsOffsetUs).coerceAtLeast(0L)
-                        bufferInfo.flags = extractor.sampleFlags
-                        muxer.writeSampleData(dstTrack, buffer, bufferInfo)
-
-                        val pct = (12 + (((sampleTimeUs - startUs).coerceAtLeast(0L) * 76L) / spanUs)).toInt()
-                            .coerceIn(12, 88)
-                        if (pct - lastReported >= 6) {
-                            lastReported = pct
-                            onProgress(pct)
-                        }
-                    }
-                    extractor.advance()
-                }
-            } finally {
-                runCatching { muxer?.stop() }
-                runCatching { muxer?.release() }
-                runCatching { extractor.release() }
+                exportLosslessVideoMuxer(
+                    context = context,
+                    sourceUri = sourceUri,
+                    startUs = startUs,
+                    endUs = endUs,
+                    spanUs = spanUs,
+                    outFile = tempFile,
+                    checkCancelled = checkCancelled,
+                    onProgress = onProgress
+                )
             }
-        }
+
+            checkCancelled()
+            if (customCoverUri != null) {
+                onProgress(90)
+                Id3CoverEmbedder.loadCoverArt(context, customCoverUri)?.let { coverArt ->
+                    Mp4CoverAtomEmbedder.injectCoverAtom(
+                        mp4File = tempFile,
+                        coverMimeType = coverArt.mimeType,
+                        coverBytes = coverArt.bytes,
+                        coreEngine = coreEngine
+                    )
+                }
+            }
+
+            checkCancelled()
+            val result = if (useSaf) {
+                onProgress(94)
+                val treeUri = Uri.parse(customOutputTreeUri)
+                val mediaUri = copyFileToSafTree(context, tempFile, treeUri, "video/mp4", desiredFinal.name, checkCancelled)
+                tempFile.delete()
+                ExportedMediaFile(location = mediaUri.toString(), displayName = desiredFinal.name)
+            } else {
+                val committed = MediaIoHelpers.commitTempFile(tempFile, desiredFinal)
+                runCatching {
+                    MediaScannerConnection.scanFile(
+                        context.applicationContext,
+                        arrayOf(committed.absolutePath),
+                        arrayOf("video/mp4"),
+                        null
+                    )
+                }
+                ExportedMediaFile(location = committed.absolutePath, displayName = committed.name)
+            }
+            onProgress(100)
+            result
+        } catch (t: Throwable) {
+            tempFile.delete()
+            throw t
         } finally {
             introBitmap?.recycle()
         }
+    }
 
-        if (customCoverUri != null) {
-            onProgress(90)
-            Id3CoverEmbedder.loadCoverArt(context, customCoverUri)?.let { coverArt ->
-                Mp4CoverAtomEmbedder.injectCoverAtom(
-                    mp4File = workingFile,
-                    coverMimeType = coverArt.mimeType,
-                    coverBytes = coverArt.bytes,
-                    coreEngine = coreEngine
-                )
-            }
-        }
+    private fun exportLosslessVideoMuxer(
+        context: Context,
+        sourceUri: Uri,
+        startUs: Long,
+        endUs: Long,
+        spanUs: Long,
+        outFile: File,
+        checkCancelled: () -> Unit,
+        onProgress: (Int) -> Unit
+    ) {
+        val extractor = MediaExtractor()
+        var muxer: MediaMuxer? = null
+        var muxerStarted = false
+        var completedOk = false
+        try {
+            extractor.setDataSource(context, sourceUri, null)
+            val trackIndexMap = mutableMapOf<Int, Int>()
+            muxer = MediaMuxer(outFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
 
-        val result = if (useSaf) {
-            onProgress(94)
-            val treeUri = Uri.parse(customOutputTreeUri)
-            val mediaUri = copyFileToSafTree(context, workingFile, treeUri, "video/mp4", job.fileName)
-            workingFile.delete()
-            ExportedMediaFile(location = mediaUri.toString(), displayName = job.fileName)
-        } else {
-            runCatching {
-                MediaScannerConnection.scanFile(
-                    context.applicationContext,
-                    arrayOf(workingFile.absolutePath),
-                    arrayOf("video/mp4"),
-                    null
-                )
+            var rotationHint = 0
+            for (i in 0 until extractor.trackCount) {
+                val format = extractor.getTrackFormat(i)
+                val mime = format.getString(MediaFormat.KEY_MIME).orEmpty()
+                if (mime.startsWith("video/")) {
+                    if (format.containsKey(MediaFormat.KEY_ROTATION)) {
+                        rotationHint = runCatching { format.getInteger(MediaFormat.KEY_ROTATION) }.getOrDefault(0)
+                    }
+                    extractor.selectTrack(i)
+                    trackIndexMap[i] = muxer.addTrack(format)
+                } else if (mime.startsWith("audio/")) {
+                    extractor.selectTrack(i)
+                    trackIndexMap[i] = muxer.addTrack(format)
+                }
             }
-            ExportedMediaFile(location = workingFile.absolutePath, displayName = workingFile.name)
+            require(trackIndexMap.isNotEmpty()) { "No video or audio tracks found in source file" }
+            if (rotationHint != 0) muxer.setOrientationHint(rotationHint)
+
+            muxer.start()
+            muxerStarted = true
+            onProgress(12)
+
+            extractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+            val buffer = MediaIoHelpers.allocateCopyBuffer(extractor)
+            val bufferInfo = MediaCodec.BufferInfo()
+            var lastReported = 12
+            var firstPtsOffsetUs = Long.MIN_VALUE
+
+            while (true) {
+                checkCancelled()
+                bufferInfo.offset = 0
+                val sampleSize = extractor.readSampleData(buffer, 0)
+                if (sampleSize < 0) break
+                val sampleTimeUs = extractor.sampleTime
+                if (sampleTimeUs > endUs) break
+
+                val dstTrack = trackIndexMap[extractor.sampleTrackIndex]
+                if (dstTrack != null) {
+                    if (firstPtsOffsetUs == Long.MIN_VALUE) firstPtsOffsetUs = sampleTimeUs
+                    bufferInfo.size = sampleSize
+                    bufferInfo.presentationTimeUs = (sampleTimeUs - firstPtsOffsetUs).coerceAtLeast(0L)
+                    bufferInfo.flags = extractor.sampleFlags
+                    muxer.writeSampleData(dstTrack, buffer, bufferInfo)
+
+                    val pct = (12 + (((sampleTimeUs - startUs).coerceAtLeast(0L) * 76L) / spanUs)).toInt()
+                        .coerceIn(12, 88)
+                    if (pct - lastReported >= 6) {
+                        lastReported = pct
+                        onProgress(pct)
+                    }
+                }
+                extractor.advance()
+            }
+            MediaIoHelpers.safeStopMuxerOrThrow(muxer, muxerStarted)
+            muxerStarted = false
+            completedOk = true
+        } finally {
+            if (!completedOk && muxerStarted) runCatching { muxer?.stop() }
+            runCatching { muxer?.release() }
+            runCatching { extractor.release() }
         }
-        onProgress(100)
-        result
     }
 
     fun exportAudioTrack(
@@ -167,8 +214,10 @@ object RealMediaExporter {
         job: ExportJob,
         plan: AudioTrimPlan,
         customOutputTreeUri: String? = null,
+        checkCancelled: () -> Unit = {},
         onProgress: (Int) -> Unit
-    ): Result<ExportedMediaFile> = runCatching {
+    ): Result<ExportedMediaFile> = MediaIoHelpers.runCancellableCatching {
+        checkCancelled()
         val sourceUri = Uri.parse(requireNotNull(plan.sourceUriString ?: job.sourceUriString) {
             "Missing source audio URI"
         })
@@ -179,38 +228,63 @@ object RealMediaExporter {
         val isMp3Source = mime.contains("mpeg") || plan.sourceFileName.lowercase().endsWith(".mp3")
         val usesDsp = plan.fadeInMs > 0L || plan.fadeOutMs > 0L || plan.normalizeAudio
 
-        val (workingFile, outputMime) = when {
-            usesDsp -> {
-                val outName = job.fileName.substringBeforeLast('.') + ".m4a"
-                RealAudioDspExporter.exportProcessedAacM4a(
+        val outName = when {
+            usesDsp -> job.fileName.substringBeforeLast('.') + ".m4a"
+            isMp3Source -> job.fileName
+            else -> job.fileName.substringBeforeLast('.') + ".m4a"
+        }
+        val outputMime = if (!usesDsp && isMp3Source) "audio/mpeg" else "audio/mp4"
+        val desiredFinal = if (useSaf) File(targetDir, outName)
+        else MediaIoHelpers.resolveUniqueOutputFile(targetDir, outName)
+        val tempFile = MediaIoHelpers.createTempWorkingFile(desiredFinal)
+
+        try {
+            when {
+                usesDsp -> RealAudioDspExporter.exportProcessedAacM4a(
                     context = context,
                     coreEngine = coreEngine,
                     sourceUri = sourceUri,
                     plan = plan,
-                    outFile = File(targetDir, outName),
+                    outFile = tempFile,
+                    checkCancelled = checkCancelled,
                     onProgress = onProgress
-                ) to "audio/mp4"
+                )
+                isMp3Source -> RealMediaExportHelpers.exportMp3WithId3Streaming(
+                    context = context,
+                    coreEngine = coreEngine,
+                    sourceUri = sourceUri,
+                    plan = plan,
+                    outFile = tempFile,
+                    checkCancelled = checkCancelled,
+                    onProgress = onProgress
+                )
+                else -> RealMediaExportHelpers.exportAudioContainerViaMuxer(
+                    context = context,
+                    sourceUri = sourceUri,
+                    plan = plan,
+                    outFile = tempFile,
+                    checkCancelled = checkCancelled,
+                    onProgress = onProgress
+                )
             }
-            isMp3Source -> {
-                exportMp3WithId3(context, coreEngine, sourceUri, plan, File(targetDir, job.fileName), onProgress) to "audio/mpeg"
-            }
-            else -> {
-                val outName = job.fileName.substringBeforeLast('.') + ".m4a"
-                exportAudioContainerViaMuxer(context, sourceUri, plan, File(targetDir, outName), onProgress) to "audio/mp4"
-            }
-        }
 
-        val result = if (useSaf) {
-            onProgress(94)
-            val treeUri = Uri.parse(customOutputTreeUri)
-            val docUri = copyFileToSafTree(context, workingFile, treeUri, outputMime, workingFile.name)
-            workingFile.delete()
-            ExportedMediaFile(location = docUri.toString(), displayName = workingFile.name)
-        } else {
-            ExportedMediaFile(location = workingFile.absolutePath, displayName = workingFile.name)
+            checkCancelled()
+            val result = if (useSaf) {
+                onProgress(94)
+                val treeUri = Uri.parse(customOutputTreeUri)
+                val docUri = copyFileToSafTree(context, tempFile, treeUri, outputMime, desiredFinal.name, checkCancelled)
+                tempFile.delete()
+                ExportedMediaFile(location = docUri.toString(), displayName = desiredFinal.name)
+            } else {
+                val committed = MediaIoHelpers.commitTempFile(tempFile, desiredFinal)
+                ExportedMediaFile(location = committed.absolutePath, displayName = committed.name)
+            }
+            onProgress(100)
+            result
+        } catch (t: Throwable) {
+            tempFile.delete()
+            throw t
         }
-        onProgress(100)
-        result
     }
 
     internal fun copyFileToSafTree(
@@ -218,7 +292,8 @@ object RealMediaExporter {
         sourceFile: File,
         treeUri: Uri,
         mimeType: String,
-        displayName: String
+        displayName: String,
+        checkCancelled: () -> Unit = {}
     ): Uri {
         val resolver = context.contentResolver
         val treeDocId = DocumentsContract.getTreeDocumentId(treeUri)
@@ -227,122 +302,28 @@ object RealMediaExporter {
             ?: error("Permission revoked or cannot create '$displayName' in selected output folder")
         val output = resolver.openOutputStream(targetDocUri)
             ?: error("Cannot open output stream for '$displayName'")
-        output.use { out ->
-            sourceFile.inputStream().use { input -> input.copyTo(out) }
+        try {
+            output.use { out ->
+                sourceFile.inputStream().use { input ->
+                    MediaIoHelpers.copyStreamRangeChunked(input, out, 0L, -1L, checkCancelled = checkCancelled)
+                }
+            }
+        } catch (t: Throwable) {
+            runCatching { DocumentsContract.deleteDocument(resolver, targetDocUri) }
+            throw t
         }
         return targetDocUri
     }
 
-    private fun exportAudioContainerViaMuxer(
-        context: Context,
-        sourceUri: Uri,
-        plan: AudioTrimPlan,
-        outFile: File,
-        onProgress: (Int) -> Unit
-    ): File {
-        if (outFile.exists()) outFile.delete()
-        val startUs = plan.trimStartMs.coerceAtLeast(0L) * 1_000L
-        val endUs = plan.trimEndMs.coerceAtLeast(plan.trimStartMs + 500L) * 1_000L
-        val spanUs = (endUs - startUs).coerceAtLeast(1_000L)
 
-        val extractor = MediaExtractor()
-        var muxer: MediaMuxer? = null
-        try {
-            extractor.setDataSource(context, sourceUri, null)
-            val audioTrackIdx = (0 until extractor.trackCount).firstOrNull { i ->
-                extractor.getTrackFormat(i).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
-            } ?: error("Source file does not contain an audio track")
-
-            val format = extractor.getTrackFormat(audioTrackIdx)
-            extractor.selectTrack(audioTrackIdx)
-            muxer = MediaMuxer(outFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-            val dstTrack = muxer.addTrack(format)
-            muxer.start()
-            onProgress(15)
-
-            extractor.seekTo(startUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
-            val buffer = ByteBuffer.allocate(COPY_BUFFER_BYTES)
-            val info = MediaCodec.BufferInfo()
-            var basePts = Long.MIN_VALUE
-            var lastReported = 15
-
-            while (true) {
-                info.offset = 0
-                val sampleSize = extractor.readSampleData(buffer, 0)
-                if (sampleSize < 0) break
-                val pts = extractor.sampleTime
-                if (pts > endUs) break
-                if (basePts == Long.MIN_VALUE) basePts = pts
-                info.size = sampleSize
-                info.presentationTimeUs = (pts - basePts).coerceAtLeast(0L)
-                info.flags = extractor.sampleFlags
-                muxer.writeSampleData(dstTrack, buffer, info)
-
-                val pct = (15 + (((pts - startUs).coerceAtLeast(0L) * 76L) / spanUs)).toInt()
-                    .coerceIn(15, 91)
-                if (pct - lastReported >= 8) {
-                    lastReported = pct
-                    onProgress(pct)
-                }
-                extractor.advance()
-            }
-            return outFile
-        } finally {
-            runCatching { muxer?.stop() }
-            runCatching { muxer?.release() }
-            runCatching { extractor.release() }
-        }
+    private fun estimateSourceSpanBytes(context: Context, uri: Uri, spanMs: Long): Long {
+        if (spanMs <= 0L) return 0L
+        return runCatching {
+            val len = context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
+            if (len > 0L) (len / 4L).coerceAtLeast(1_048_576L) else 0L
+        }.getOrDefault(0L)
     }
 
-    private fun exportMp3WithId3(
-        context: Context,
-        coreEngine: NexoCoreEngine,
-        sourceUri: Uri,
-        plan: AudioTrimPlan,
-        outFile: File,
-        onProgress: (Int) -> Unit
-    ): File {
-        if (outFile.exists()) outFile.delete()
-        val raw = context.contentResolver.openInputStream(sourceUri)?.use { it.readBytes() }
-            ?: error("Unable to open source MP3 file")
-        onProgress(35)
-
-        val audioStartOffset = findId3v2EndOffset(raw)
-        val audioBytesLen = (raw.size - audioStartOffset).coerceAtLeast(1)
-        val totalMs = plan.totalDurationMs.coerceAtLeast(1L)
-        val sliceStart = audioStartOffset + ((audioBytesLen.toLong() * plan.trimStartMs.coerceAtLeast(0L)) / totalMs).toInt()
-        val sliceEnd = (audioStartOffset + ((audioBytesLen.toLong() * plan.trimEndMs.coerceAtLeast(plan.trimStartMs)) / totalMs).toInt())
-            .coerceIn(sliceStart, raw.size)
-
-        onProgress(65)
-        val coverArt = Id3CoverEmbedder.loadCoverArt(context, plan.id3.cover.uriString)
-        val id3Tag = coreEngine.buildId3v23Tag(
-            title = plan.id3.title,
-            artist = plan.id3.artist,
-            album = plan.id3.album,
-            coverMimeType = coverArt?.mimeType ?: "image/jpeg",
-            coverBytes = coverArt?.bytes ?: ByteArray(0)
-        ).getOrDefault(ByteArray(0))
-
-        outFile.outputStream().use { out ->
-            if (id3Tag.isNotEmpty()) out.write(id3Tag)
-            out.write(raw, sliceStart, (sliceEnd - sliceStart).coerceAtLeast(0))
-        }
-        return outFile
-    }
-
-    internal fun findId3v2EndOffset(bytes: ByteArray): Int {
-        if (bytes.size >= 10 &&
-            bytes[0] == 'I'.code.toByte() &&
-            bytes[1] == 'D'.code.toByte() &&
-            bytes[2] == '3'.code.toByte()
-        ) {
-            val size = ((bytes[6].toInt() and 0x7F) shl 21) or
-                ((bytes[7].toInt() and 0x7F) shl 14) or
-                ((bytes[8].toInt() and 0x7F) shl 7) or
-                (bytes[9].toInt() and 0x7F)
-            return (10 + size).coerceAtMost(bytes.size)
-        }
-        return 0
-    }
+    internal fun findId3v2EndOffset(bytes: ByteArray): Int =
+        MediaIoHelpers.readId3v2SizeFromHeader(bytes).coerceAtMost(bytes.size)
 }

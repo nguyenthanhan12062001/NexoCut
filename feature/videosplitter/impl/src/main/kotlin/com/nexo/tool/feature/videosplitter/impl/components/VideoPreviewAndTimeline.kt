@@ -125,7 +125,13 @@ internal fun VideoPreviewCard(
 
                 DisposableEffect(sourceUriString) {
                     onDispose {
-                        videoViewRef?.stopPlayback()
+                        videoViewRef?.let { view ->
+                            runCatching {
+                                if (view.isPlaying) view.pause()
+                                view.stopPlayback()
+                            }
+                        }
+                        videoViewRef = null
                     }
                 }
 
@@ -247,7 +253,10 @@ internal fun OverlapTimelineStrip(
                             else NexoViolet.copy(alpha = 0.45f)
                         )
                 ) {
-                    if (seg.cover.kind == CoverSourceKind.URI && !seg.cover.uriString.isNullOrBlank()) {
+                    if (segments.size <= 20 &&
+                        seg.cover.kind == CoverSourceKind.URI &&
+                        !seg.cover.uriString.isNullOrBlank()
+                    ) {
                         CoverThumbnail(
                             cover = seg.cover,
                             contentDescription = "",

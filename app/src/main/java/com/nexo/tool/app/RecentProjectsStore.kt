@@ -9,7 +9,7 @@ import org.json.JSONObject
 
 /**
  * Lightweight local persistence for real exported projects shown on StudioScreen.
- * Starts cleanly empty with zero sample items.
+ * Supports up to 50 entries and per-item deletion.
  */
 internal class RecentProjectsStore(context: Context) {
 
@@ -50,6 +50,12 @@ internal class RecentProjectsStore(context: Context) {
         return updated
     }
 
+    fun deleteById(projectId: String): List<RecentProject> {
+        val updated = readAll().filterNot { it.id == projectId }
+        persist(updated)
+        return updated
+    }
+
     fun clear() {
         prefs.edit().remove(KEY_RECENT_JSON).apply()
     }
@@ -76,6 +82,6 @@ internal class RecentProjectsStore(context: Context) {
     private companion object {
         const val PREFS_NAME = "nexocut_recent_projects"
         const val KEY_RECENT_JSON = "recent_projects_json"
-        const val MAX_ITEMS = 12
+        const val MAX_ITEMS = 50
     }
 }

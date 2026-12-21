@@ -25,6 +25,7 @@ internal object MergeAudioTrackHelper {
         clipDurationUs: Long,
         encoder: MediaCodec,
         totalFramesFedBefore: Long,
+        checkCancelled: () -> Unit = {},
         drainAudio: () -> Unit
     ): Long {
         val extractor = MediaExtractor()
@@ -37,9 +38,10 @@ internal object MergeAudioTrackHelper {
             } ?: -1
             if (audioIndex < 0) {
                 val silentFrames = ((clipDurationUs * TARGET_SAMPLE_RATE) / 1_000_000L).coerceAtLeast(0L)
-                return feedSilenceFrames(encoder, framesFed, silentFrames, drainAudio)
+                return feedSilenceFrames(encoder, framesFed, silentFrames, checkCancelled, drainAudio)
             }
             val fmt = extractor.getTrackFormat(audioIndex)
+            MediaIoHelpers.applyBackgroundCodecPriority(fmt)
             extractor.selectTrack(audioIndex)
             var srcRate = fmt.intOrDefault(MediaFormat.KEY_SAMPLE_RATE, TARGET_SAMPLE_RATE)
             var srcCh = fmt.intOrDefault(MediaFormat.KEY_CHANNEL_COUNT, TARGET_CHANNELS)
@@ -50,10 +52,12 @@ internal object MergeAudioTrackHelper {
                 start()
             }
             val decInfo = MediaCodec.BufferInfo()
+            val watchdog = MediaIoHelpers.CodecProgressWatchdog()
             var inDone = false
             var outDone = false
 
             while (!outDone) {
+                checkCancelled()
                 if (!inDone) {
                     val inIdx = decoder.dequeueInputBuffer(TIMEOUT_US)
                     if (inIdx >= 0) {
@@ -70,11 +74,13 @@ internal object MergeAudioTrackHelper {
                 val outIdx = decoder.dequeueOutputBuffer(decInfo, TIMEOUT_US)
                 when {
                     outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                        watchdog.markProgress()
                         val of = decoder.outputFormat
                         srcRate = of.intOrDefault(MediaFormat.KEY_SAMPLE_RATE, srcRate)
                         srcCh = of.intOrDefault(MediaFormat.KEY_CHANNEL_COUNT, srcCh)
                     }
                     outIdx >= 0 -> {
+                        watchdog.markProgress()
                         val buf = decoder.getOutputBuffer(outIdx)
                         if (buf != null && decInfo.size > 0) {
                             buf.position(decInfo.offset)
@@ -83,11 +89,12 @@ internal object MergeAudioTrackHelper {
                             val srcShorts = ShortArray(shortBuf.remaining())
                             shortBuf.get(srcShorts)
                             val resampled = resampleToStereo44k(srcShorts, srcRate, srcCh)
-                            framesFed = feedStereoPcm(encoder, resampled, framesFed, drainAudio)
+                            framesFed = feedStereoPcm(encoder, resampled, framesFed, checkCancelled, drainAudio)
                         }
                         decoder.releaseOutputBuffer(outIdx, false)
                         if ((decInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) outDone = true
                     }
+                    else -> watchdog.checkStalled("merge audio decoder")
                 }
                 drainAudio()
             }
@@ -124,11 +131,13 @@ internal object MergeAudioTrackHelper {
         encoder: MediaCodec,
         pcm: ShortArray,
         framesFedStart: Long,
+        checkCancelled: () -> Unit,
         drainAudio: () -> Unit
     ): Long {
         var cursor = 0
         var fed = framesFedStart
         while (cursor < pcm.size) {
+            checkCancelled()
             val inIdx = encoder.dequeueInputBuffer(TIMEOUT_US)
             if (inIdx >= 0) {
                 val inBuf = encoder.getInputBuffer(inIdx)!!
@@ -152,15 +161,17 @@ internal object MergeAudioTrackHelper {
         encoder: MediaCodec,
         framesFedStart: Long,
         silentFrames: Long,
+        checkCancelled: () -> Unit,
         drainAudio: () -> Unit
     ): Long {
         var remaining = silentFrames
         var fed = framesFedStart
         val chunk = ShortArray(2048 * TARGET_CHANNELS)
         while (remaining > 0L) {
+            checkCancelled()
             val batchFrames = minOf(remaining, 2048L).toInt()
             val slice = if (batchFrames == 2048) chunk else ShortArray(batchFrames * TARGET_CHANNELS)
-            fed = feedStereoPcm(encoder, slice, fed, drainAudio)
+            fed = feedStereoPcm(encoder, slice, fed, checkCancelled, drainAudio)
             remaining -= batchFrames
         }
         return fed

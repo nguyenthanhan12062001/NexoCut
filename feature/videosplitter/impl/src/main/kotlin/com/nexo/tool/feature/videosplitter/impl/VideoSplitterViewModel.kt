@@ -9,12 +9,15 @@ import com.nexo.tool.core.model.CoverRef
 import com.nexo.tool.core.model.CoverSourceKind
 import com.nexo.tool.core.model.ExportJob
 import com.nexo.tool.core.model.SplitMode
-import com.nexo.tool.core.model.VideoSegment
 import com.nexo.tool.core.nativeengine.NexoCoreEngine
+import com.nexo.tool.feature.videosplitter.api.SplitterMessageKey
 import com.nexo.tool.feature.videosplitter.api.VideoSplitterEffect
 import com.nexo.tool.feature.videosplitter.api.VideoSplitterUiEvent
 import com.nexo.tool.feature.videosplitter.api.VideoSplitterUiState
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -31,10 +34,9 @@ class VideoSplitterViewModel(
     private val onJobsQueued: (List<ExportJob>) -> Unit = {}
 ) : ViewModel() {
 
-    private val coverByIndex = mutableMapOf<Int, CoverRef>()
-    private val customCoverIndices = mutableSetOf<Int>()
-    private val extractedFrameTimestamps = mutableMapOf<Int, Long>()
-    private var batchCoverRef: CoverRef? = null
+    private val coverStore = TimeAnchoredCoverStore()
+    private val cutHistory = CutHistoryStack()
+    private var planJob: Job? = null
 
     private val _uiState = MutableStateFlow(
         VideoSplitterUiState(
@@ -54,26 +56,18 @@ class VideoSplitterViewModel(
         when (event) {
             is VideoSplitterUiEvent.PickSourceVideo -> loadSourceVideo(event.uriString)
             VideoSplitterUiEvent.TogglePlayPause -> {
-                val s = _uiState.value
-                if (!s.hasRealSource) {
-                    viewModelScope.launch {
-                        _effects.send(VideoSplitterEffect.ShowMessage("Please pick a video file to play"))
-                    }
+                if (!_uiState.value.hasRealSource) {
+                    emitMessage(SplitterMessageKey.PICK_VIDEO_TO_PLAY)
                     return
                 }
                 _uiState.update { it.copy(isPlaying = !it.isPlaying) }
             }
             is VideoSplitterUiEvent.SeekTo -> {
-                _uiState.update { state ->
-                    state.copy(playheadMs = event.positionMs.coerceIn(0L, state.totalDurationMs))
-                }
+                _uiState.update { it.copy(playheadMs = event.positionMs.coerceIn(0L, it.totalDurationMs)) }
             }
             is VideoSplitterUiEvent.UpdatePlayhead -> {
-                _uiState.update { state ->
-                    state.copy(
-                        playheadMs = event.positionMs.coerceIn(0L, state.totalDurationMs),
-                        isPlaying = event.isPlaying
-                    )
+                _uiState.update {
+                    it.copy(playheadMs = event.positionMs.coerceIn(0L, it.totalDurationMs), isPlaying = event.isPlaying)
                 }
             }
             is VideoSplitterUiEvent.SelectMode -> {
@@ -96,168 +90,188 @@ class VideoSplitterViewModel(
                 }
                 if (_uiState.value.hasRealSource) recomputePlan()
             }
-            is VideoSplitterUiEvent.AddCustomCutAt -> {
-                _uiState.update { state ->
-                    if (event.positionMs in 1_000L until state.totalDurationMs - 1_000L) {
-                        val nextCuts = (state.customCutPointsMs + event.positionMs).distinct().sorted()
-                        state.copy(splitMode = SplitMode.CUSTOM, customCutPointsMs = nextCuts, errorMessage = null)
-                    } else {
-                        state
-                    }
+            is VideoSplitterUiEvent.SplitByParts -> {
+                val state = _uiState.value
+                if (!state.hasRealSource || state.totalDurationMs <= 0L) return
+                val parts = event.partCount.coerceIn(2, 100)
+                val segDur = (state.totalDurationMs / parts).coerceAtLeast(1_000L)
+                val safeOverlap = state.overlapMs.coerceAtMost((segDur / 2L).coerceAtLeast(0L))
+                _uiState.update {
+                    it.copy(splitMode = SplitMode.UNIFORM, segmentDurationMs = segDur, overlapMs = safeOverlap, errorMessage = null)
                 }
                 recomputePlan()
             }
-            VideoSplitterUiEvent.CutAtPlayhead -> {
-                val cur = _uiState.value
-                val cutPos = cur.playheadMs
-                if (!cur.hasRealSource || cutPos !in 1_000L until (cur.totalDurationMs - 1_000L)) {
-                    viewModelScope.launch {
-                        _effects.send(VideoSplitterEffect.ShowMessage("Scrub away from start/end (≥ 1s) to cut here"))
-                    }
-                } else {
-                    _uiState.update { state ->
-                        val nextCuts = (state.customCutPointsMs + cutPos).distinct().sorted()
-                        state.copy(splitMode = SplitMode.CUSTOM, customCutPointsMs = nextCuts, errorMessage = null)
-                    }
-                    recomputePlan()
-                }
-            }
-            is VideoSplitterUiEvent.ToggleFrameAccurate -> {
-                _uiState.update { it.copy(frameAccurate = event.enabled) }
-            }
-            is VideoSplitterUiEvent.RemoveCustomCut -> {
+            is VideoSplitterUiEvent.AddCustomCutAt -> addCustomCut(event.positionMs)
+            VideoSplitterUiEvent.CutAtPlayhead -> addCustomCut(_uiState.value.playheadMs, warnIfInvalid = true)
+            is VideoSplitterUiEvent.RemoveCustomCut -> removeCustomCut(event.positionMs)
+            VideoSplitterUiEvent.UndoCustomCut -> applyUndoRedo(isUndo = true)
+            VideoSplitterUiEvent.RedoCustomCut -> applyUndoRedo(isUndo = false)
+            is VideoSplitterUiEvent.ToggleSegmentSelected -> {
                 _uiState.update { state ->
-                    state.copy(customCutPointsMs = state.customCutPointsMs.filterNot { it == event.positionMs })
+                    val next = state.deselectedSegmentIndices.toMutableSet().apply {
+                        if (!add(event.segmentIndex)) remove(event.segmentIndex)
+                    }
+                    state.copy(deselectedSegmentIndices = next)
                 }
-                recomputePlan()
             }
-            is VideoSplitterUiEvent.PrepareCoverTarget -> {
-                _uiState.update { it.copy(activeCoverTargetIndex = event.segmentIndex) }
+            is VideoSplitterUiEvent.SelectAllSegments -> {
+                _uiState.update { state ->
+                    val next = if (event.selected) emptySet() else state.segments.map { it.index }.toSet()
+                    state.copy(deselectedSegmentIndices = next)
+                }
             }
-            is VideoSplitterUiEvent.UpdateSegmentCover -> {
-                applySingleSegmentCover(event.segmentIndex, event.cover)
-            }
-            is VideoSplitterUiEvent.ApplyBatchCover -> {
-                applyBatchCover(event.cover)
-            }
+            is VideoSplitterUiEvent.ToggleFrameAccurate -> _uiState.update { it.copy(frameAccurate = event.enabled) }
+            is VideoSplitterUiEvent.PrepareCoverTarget -> _uiState.update { it.copy(activeCoverTargetIndex = event.segmentIndex) }
+            is VideoSplitterUiEvent.UpdateSegmentCover -> applySingleSegmentCover(event.segmentIndex, event.cover)
+            is VideoSplitterUiEvent.ApplyBatchCover -> applyBatchCover(event.cover)
             is VideoSplitterUiEvent.ApplyPreset -> {
                 _uiState.update { state ->
                     val maxDur = if (state.totalDurationMs > 10_000L) state.totalDurationMs else 3_600_000L
                     val safeDuration = event.segmentDurationMs.coerceIn(5_000L, maxDur)
                     val safeOverlap = event.overlapMs.coerceIn(0L, (safeDuration / 2L).coerceAtLeast(0L))
-                    state.copy(
-                        splitMode = SplitMode.UNIFORM,
-                        segmentDurationMs = safeDuration,
-                        overlapMs = safeOverlap,
-                        errorMessage = null
-                    )
+                    state.copy(splitMode = SplitMode.UNIFORM, segmentDurationMs = safeDuration, overlapMs = safeOverlap, errorMessage = null)
                 }
                 if (_uiState.value.hasRealSource) recomputePlan()
-                viewModelScope.launch {
-                    _effects.send(VideoSplitterEffect.ShowMessage("Preset applied"))
-                }
+                emitMessage(SplitterMessageKey.PRESET_APPLIED)
             }
-            VideoSplitterUiEvent.RequestBatchExport -> {
-                val state = _uiState.value
-                if (!state.hasRealSource) {
-                    viewModelScope.launch {
-                        _effects.send(VideoSplitterEffect.ShowMessage("Please pick a video file before exporting"))
-                    }
-                    return
-                }
-                if (state.segments.isEmpty()) return
-                viewModelScope.launch {
-                    val jobs = mediaRepository.buildVideoBatchJobs(
-                        baseFileName = state.sourceFileName.substringBeforeLast('.').ifBlank { "video" },
-                        segments = state.segments,
-                        sourceUriString = state.sourceUriString,
-                        frameAccurate = state.frameAccurate
-                    )
-                    onJobsQueued(jobs)
-                    _effects.send(VideoSplitterEffect.ExportQueued(jobs.size))
-                }
-            }
-            VideoSplitterUiEvent.DismissError -> {
-                _uiState.update { it.copy(errorMessage = null) }
-            }
+            VideoSplitterUiEvent.RequestBatchExport -> queueSelectedSegments()
+            VideoSplitterUiEvent.DismissError -> _uiState.update { it.copy(errorMessage = null) }
+        }
+    }
+
+    private fun addCustomCut(positionMs: Long, warnIfInvalid: Boolean = false) {
+        val cur = _uiState.value
+        if (!cur.hasRealSource || positionMs !in 1_000L until (cur.totalDurationMs - 1_000L)) {
+            if (warnIfInvalid) emitMessage(SplitterMessageKey.SCRUB_TO_CUT)
+            return
+        }
+        val nextCuts = (cur.customCutPointsMs + positionMs).distinct().sorted()
+        if (nextCuts == cur.customCutPointsMs && cur.splitMode == SplitMode.CUSTOM) return
+        cutHistory.pushSnapshot(cur.customCutPointsMs)
+        _uiState.update {
+            it.copy(
+                splitMode = SplitMode.CUSTOM,
+                customCutPointsMs = nextCuts,
+                canUndoCuts = cutHistory.canUndo,
+                canRedoCuts = cutHistory.canRedo,
+                errorMessage = null
+            )
+        }
+        recomputePlan()
+    }
+
+    private fun removeCustomCut(positionMs: Long) {
+        val cur = _uiState.value
+        val nextCuts = cur.customCutPointsMs.filterNot { it == positionMs }
+        if (nextCuts == cur.customCutPointsMs) return
+        cutHistory.pushSnapshot(cur.customCutPointsMs)
+        _uiState.update {
+            it.copy(
+                customCutPointsMs = nextCuts,
+                canUndoCuts = cutHistory.canUndo,
+                canRedoCuts = cutHistory.canRedo
+            )
+        }
+        recomputePlan()
+    }
+
+    private fun applyUndoRedo(isUndo: Boolean) {
+        val cur = _uiState.value
+        val restored = if (isUndo) cutHistory.undo(cur.customCutPointsMs) else cutHistory.redo(cur.customCutPointsMs)
+        if (restored == null) return
+        _uiState.update {
+            it.copy(
+                splitMode = SplitMode.CUSTOM,
+                customCutPointsMs = restored,
+                canUndoCuts = cutHistory.canUndo,
+                canRedoCuts = cutHistory.canRedo
+            )
+        }
+        if (cur.hasRealSource) recomputePlan()
+    }
+
+    private fun queueSelectedSegments() {
+        val state = _uiState.value
+        if (!state.hasRealSource) {
+            emitMessage(SplitterMessageKey.PICK_VIDEO_BEFORE_EXPORT)
+            return
+        }
+        val selected = state.segments.filterNot { it.index in state.deselectedSegmentIndices }
+        if (selected.isEmpty()) {
+            emitMessage(SplitterMessageKey.NO_SEGMENTS_SELECTED)
+            return
+        }
+        viewModelScope.launch {
+            val jobs = mediaRepository.buildVideoBatchJobs(
+                baseFileName = state.sourceFileName.substringBeforeLast('.').ifBlank { "video" },
+                segments = selected,
+                sourceUriString = state.sourceUriString,
+                frameAccurate = state.frameAccurate
+            )
+            onJobsQueued(jobs)
+            _effects.send(VideoSplitterEffect.ExportQueued(jobs.size))
         }
     }
 
     private fun applySingleSegmentCover(segmentIndex: Int, rawCover: CoverRef) {
+        val seg = _uiState.value.segments.find { it.index == segmentIndex } ?: return
         val initialRef = rawCover.copy(isCustomCover = true)
-        customCoverIndices.add(segmentIndex)
-        coverByIndex[segmentIndex] = initialRef
+        coverStore.setCustomCover(seg.coreStartMs, initialRef)
         _uiState.update { state ->
             state.copy(
                 activeCoverTargetIndex = null,
-                segments = state.segments.map { seg ->
-                    if (seg.index == segmentIndex) seg.copy(cover = initialRef) else seg
-                }
+                segments = state.segments.map { if (it.index == segmentIndex) it.copy(cover = initialRef) else it }
             )
         }
-        val uriString = rawCover.uriString
-        if (!uriString.isNullOrBlank()) {
-            viewModelScope.launch {
-                val cachedUri = mediaRepository.cachePickedCoverImage(uriString, "seg_$segmentIndex") ?: uriString
-                val cachedRef = CoverRef(CoverSourceKind.URI, cachedUri, isCustomCover = true)
-                if (customCoverIndices.contains(segmentIndex)) {
-                    coverByIndex[segmentIndex] = cachedRef
-                    _uiState.update { state ->
-                        state.copy(
-                            segments = state.segments.map { seg ->
-                                if (seg.index == segmentIndex) seg.copy(cover = cachedRef) else seg
-                            }
-                        )
+        val uriString = rawCover.uriString ?: return
+        viewModelScope.launch {
+            val cachedUri = mediaRepository.cachePickedCoverImage(uriString, "seg_${seg.coreStartMs}") ?: uriString
+            val cachedRef = CoverRef(CoverSourceKind.URI, cachedUri, isCustomCover = true)
+            coverStore.setCustomCover(seg.coreStartMs, cachedRef)
+            _uiState.update { state ->
+                state.copy(
+                    segments = state.segments.map { cur ->
+                        if (cur.coreStartMs == seg.coreStartMs) cur.copy(cover = cachedRef) else cur
                     }
-                }
+                )
             }
         }
     }
 
     private fun applyBatchCover(rawCover: CoverRef) {
         val initialRef = rawCover.copy(isCustomCover = true)
-        batchCoverRef = initialRef
+        coverStore.setBatchCover(initialRef)
         _uiState.update { state ->
-            state.segments.forEach { seg ->
-                customCoverIndices.add(seg.index)
-                coverByIndex[seg.index] = initialRef
-            }
+            state.segments.forEach { coverStore.setCustomCover(it.coreStartMs, initialRef) }
             state.copy(
                 activeCoverTargetIndex = null,
                 batchCover = initialRef,
                 segments = state.segments.map { it.copy(cover = initialRef) }
             )
         }
-        val uriString = rawCover.uriString
-        if (!uriString.isNullOrBlank()) {
-            viewModelScope.launch {
-                val cachedUri = mediaRepository.cachePickedCoverImage(uriString, "batch_cover") ?: uriString
-                val cachedRef = CoverRef(CoverSourceKind.URI, cachedUri, isCustomCover = true)
-                batchCoverRef = cachedRef
-                _uiState.update { state ->
-                    state.segments.forEach { seg ->
-                        customCoverIndices.add(seg.index)
-                        coverByIndex[seg.index] = cachedRef
-                    }
-                    state.copy(
-                        batchCover = cachedRef,
-                        segments = state.segments.map { it.copy(cover = cachedRef) }
-                    )
-                }
+        val uriString = rawCover.uriString ?: return
+        viewModelScope.launch {
+            val cachedUri = mediaRepository.cachePickedCoverImage(uriString, "batch_cover") ?: uriString
+            val cachedRef = CoverRef(CoverSourceKind.URI, cachedUri, isCustomCover = true)
+            coverStore.setBatchCover(cachedRef)
+            _uiState.update { state ->
+                state.segments.forEach { coverStore.setCustomCover(it.coreStartMs, cachedRef) }
+                state.copy(
+                    batchCover = cachedRef,
+                    segments = state.segments.map { it.copy(cover = cachedRef) }
+                )
             }
         }
     }
 
     private fun loadSourceVideo(uriString: String) {
+        planJob?.cancel()
         _uiState.update { it.copy(isLoadingSource = true, isPlaying = false, errorMessage = null) }
         viewModelScope.launch {
-            val result = mediaRepository.inspectMedia(uriString)
-            result.fold(
+            mediaRepository.inspectMedia(uriString).fold(
                 onSuccess = { info ->
-                    coverByIndex.clear()
-                    customCoverIndices.clear()
-                    extractedFrameTimestamps.clear()
-                    batchCoverRef = null
+                    coverStore.clear()
+                    cutHistory.clear()
                     val safeDuration = info.durationMs.coerceAtLeast(1_000L)
                     val defaultSegMs = (safeDuration / 3L).coerceIn(5_000L, 60_000L)
                     val safeOverlap = _uiState.value.overlapMs.coerceAtMost((defaultSegMs / 2L).coerceAtLeast(0L))
@@ -270,6 +284,10 @@ class VideoSplitterViewModel(
                             totalDurationMs = safeDuration,
                             segmentDurationMs = defaultSegMs,
                             overlapMs = safeOverlap,
+                            customCutPointsMs = emptyList(),
+                            deselectedSegmentIndices = emptySet(),
+                            canUndoCuts = false,
+                            canRedoCuts = false,
                             playheadMs = 0L,
                             batchCover = CoverRef(),
                             activeCoverTargetIndex = null,
@@ -281,12 +299,7 @@ class VideoSplitterViewModel(
                     recomputePlan(extractRealThumbnails = true)
                 },
                 onFailure = { err ->
-                    _uiState.update {
-                        it.copy(
-                            isLoadingSource = false,
-                            errorMessage = err.message ?: "Unable to read selected video"
-                        )
-                    }
+                    _uiState.update { it.copy(isLoadingSource = false, errorMessage = err.message) }
                 }
             )
         }
@@ -294,68 +307,76 @@ class VideoSplitterViewModel(
 
     private fun recomputePlan(extractRealThumbnails: Boolean = _uiState.value.hasRealSource) {
         val snapshot = _uiState.value
-        viewModelScope.launch {
-            val result = withContext(dispatchers.default) {
-                when (snapshot.splitMode) {
-                    SplitMode.UNIFORM -> coreEngine.planUniformSplitTypeB(
-                        totalDurationMs = snapshot.totalDurationMs,
-                        segmentDurationMs = snapshot.segmentDurationMs,
-                        overlapMs = snapshot.overlapMs
-                    )
-                    SplitMode.CUSTOM -> coreEngine.planCustomSplitTypeB(
-                        totalDurationMs = snapshot.totalDurationMs,
-                        cutPointsMs = snapshot.customCutPointsMs,
-                        overlapMs = snapshot.overlapMs
-                    )
-                }
-            }
-            result.fold(
-                onSuccess = { rawSegments ->
-                    val hydrated: List<VideoSegment> = rawSegments.map { seg ->
-                        val fallbackBatch = batchCoverRef
-                        val chosen = coverByIndex[seg.index] ?: fallbackBatch ?: CoverRef()
-                        if (fallbackBatch != null && seg.index !in customCoverIndices) {
-                            customCoverIndices.add(seg.index)
-                            coverByIndex[seg.index] = fallbackBatch
-                        }
-                        seg.copy(cover = chosen)
+        planJob?.cancel()
+        planJob = viewModelScope.launch {
+            try {
+                val result = withContext(dispatchers.default) {
+                    when (snapshot.splitMode) {
+                        SplitMode.UNIFORM -> coreEngine.planUniformSplitTypeB(
+                            totalDurationMs = snapshot.totalDurationMs,
+                            segmentDurationMs = snapshot.segmentDurationMs,
+                            overlapMs = snapshot.overlapMs
+                        )
+                        SplitMode.CUSTOM -> coreEngine.planCustomSplitTypeB(
+                            totalDurationMs = snapshot.totalDurationMs,
+                            cutPointsMs = snapshot.customCutPointsMs,
+                            overlapMs = snapshot.overlapMs
+                        )
                     }
-                    _uiState.update { it.copy(segments = hydrated, errorMessage = null) }
-                    val sourceUri = snapshot.sourceUriString
-                    if (extractRealThumbnails && !sourceUri.isNullOrBlank()) {
-                        hydrated.forEach { seg ->
-                            val alreadyFresh = extractedFrameTimestamps[seg.index] == seg.exportStartMs &&
-                                coverByIndex[seg.index]?.hasImage == true
-                            if (seg.index !in customCoverIndices && batchCoverRef == null && !alreadyFresh) {
-                                launch {
-                                    val thumbUri = mediaRepository.extractVideoFrame(
-                                        uriString = sourceUri,
-                                        timeUs = seg.exportStartMs.coerceAtLeast(0L) * 1_000L,
-                                        fileName = "seg_${sourceUri.hashCode().toUInt()}_${seg.index}_${seg.exportStartMs}.jpg"
+                }
+                result.fold(
+                    onSuccess = { rawSegments ->
+                        val hydrated = rawSegments.map { seg ->
+                            val chosen = coverStore.resolveCover(seg.coreStartMs, seg.coreEndMs) ?: CoverRef()
+                            seg.copy(cover = chosen)
+                        }
+                        val validIndices = hydrated.map { it.index }.toSet()
+                        _uiState.update {
+                            it.copy(
+                                segments = hydrated,
+                                deselectedSegmentIndices = it.deselectedSegmentIndices.intersect(validIndices),
+                                errorMessage = null
+                            )
+                        }
+                        val sourceUri = snapshot.sourceUriString
+                        if (extractRealThumbnails && !sourceUri.isNullOrBlank() && coverStore.batchCover == null) {
+                            val requests = hydrated
+                                .filter { !coverStore.hasCustomCoverAt(it.coreStartMs) && !coverStore.hasFreshAutoThumb(it.coreStartMs) }
+                                .map { seg ->
+                                    Triple(
+                                        seg.index,
+                                        seg.exportStartMs.coerceAtLeast(0L) * 1_000L,
+                                        "seg_${sourceUri.hashCode().toUInt()}_${seg.coreStartMs}.jpg"
                                     )
-                                    if (thumbUri != null && seg.index !in customCoverIndices && batchCoverRef == null) {
-                                        val ref = CoverRef(CoverSourceKind.URI, thumbUri, isCustomCover = false)
-                                        coverByIndex[seg.index] = ref
-                                        extractedFrameTimestamps[seg.index] = seg.exportStartMs
-                                        _uiState.update { st ->
-                                            st.copy(
-                                                segments = st.segments.map { cur ->
-                                                    if (cur.index == seg.index && !cur.cover.isCustomCover) {
-                                                        cur.copy(cover = ref)
-                                                    } else cur
-                                                }
-                                            )
-                                        }
+                                }
+                            val startByIndex = hydrated.associate { it.index to it.coreStartMs }
+                            mediaRepository.extractVideoFramesBatch(sourceUri, requests) { segIndex, thumbUri ->
+                                val coreStart = startByIndex[segIndex] ?: return@extractVideoFramesBatch
+                                if (!coverStore.hasCustomCoverAt(coreStart) && coverStore.batchCover == null) {
+                                    val ref = CoverRef(CoverSourceKind.URI, thumbUri, isCustomCover = false)
+                                    coverStore.setAutoThumb(coreStart, ref)
+                                    _uiState.update { st ->
+                                        st.copy(
+                                            segments = st.segments.map { cur ->
+                                                if (cur.coreStartMs == coreStart && !cur.cover.isCustomCover) cur.copy(cover = ref) else cur
+                                            }
+                                        )
                                     }
                                 }
                             }
                         }
+                    },
+                    onFailure = { err ->
+                        _uiState.update { it.copy(errorMessage = err.message) }
                     }
-                },
-                onFailure = { err ->
-                    _uiState.update { it.copy(errorMessage = err.message ?: "Cannot compute split plan") }
-                }
-            )
+                )
+            } catch (ce: CancellationException) {
+                throw ce
+            }
         }
+    }
+
+    private fun emitMessage(key: SplitterMessageKey) {
+        viewModelScope.launch { _effects.send(VideoSplitterEffect.ShowLocalizedMessage(key)) }
     }
 }

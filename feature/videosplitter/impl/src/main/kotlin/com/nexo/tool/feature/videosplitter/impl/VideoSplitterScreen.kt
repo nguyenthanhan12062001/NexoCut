@@ -58,8 +58,11 @@ import com.nexo.tool.feature.videosplitter.api.VideoSplitterUiState
 import com.nexo.tool.feature.videosplitter.impl.components.BatchCoverBannerCard
 import com.nexo.tool.feature.videosplitter.impl.components.CustomCutEditorDialog
 import com.nexo.tool.feature.videosplitter.impl.components.OverlapTimelineStrip
+import com.nexo.tool.feature.videosplitter.impl.components.QuickSplitPartsRow
 import com.nexo.tool.feature.videosplitter.impl.components.SegmentCard
+import com.nexo.tool.feature.videosplitter.impl.components.SegmentSelectionHeaderRow
 import com.nexo.tool.feature.videosplitter.impl.components.SplitControlsSection
+import com.nexo.tool.feature.videosplitter.impl.components.SplitterCutActionRow
 import com.nexo.tool.feature.videosplitter.impl.components.UniformDurationStepperRow
 import com.nexo.tool.feature.videosplitter.impl.components.VideoPreviewCard
 
@@ -220,23 +223,14 @@ fun VideoSplitterScreen(
             }
             if (state.hasRealSource) {
                 item {
-                    OutlinedButton(
-                        onClick = { onEvent(VideoSplitterUiEvent.CutAtPlayhead) },
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("splitter_cut_at_playhead_button")
-                    ) {
-                        Icon(Icons.Rounded.ContentCut, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = stringResource(
-                                R.string.splitter_cut_at_playhead,
-                                com.nexo.tool.core.common.TimeFormatter.formatMmSs(state.playheadMs)
-                            )
-                        )
-                    }
+                    SplitterCutActionRow(
+                        playheadMs = state.playheadMs,
+                        canUndo = state.canUndoCuts,
+                        canRedo = state.canRedoCuts,
+                        onCutAtPlayhead = { onEvent(VideoSplitterUiEvent.CutAtPlayhead) },
+                        onUndo = { onEvent(VideoSplitterUiEvent.UndoCustomCut) },
+                        onRedo = { onEvent(VideoSplitterUiEvent.RedoCustomCut) }
+                    )
                 }
             }
             item { SplitControlsSection(state = state, onEvent = onEvent) }
@@ -248,6 +242,14 @@ fun VideoSplitterScreen(
                         onDecrease = { onEvent(VideoSplitterUiEvent.AdjustSegmentDuration(-15_000L)) },
                         onIncrease = { onEvent(VideoSplitterUiEvent.AdjustSegmentDuration(15_000L)) }
                     )
+                }
+                if (state.hasRealSource) {
+                    item {
+                        QuickSplitPartsRow(
+                            currentParts = state.segments.size,
+                            onSelectParts = { count -> onEvent(VideoSplitterUiEvent.SplitByParts(count)) }
+                        )
+                    }
                 }
             } else if (state.hasRealSource) {
                 item {
@@ -306,10 +308,19 @@ fun VideoSplitterScreen(
                         onSelectEmbedMode = onSelectVideoCoverEmbedMode
                     )
                 }
+                item {
+                    SegmentSelectionHeaderRow(
+                        selectedCount = state.selectedSegmentCount,
+                        totalCount = state.segments.size,
+                        onToggleSelectAll = { selectAll -> onEvent(VideoSplitterUiEvent.SelectAllSegments(selectAll)) }
+                    )
+                }
             }
             items(state.segments, key = { it.index }) { segment ->
                 SegmentCard(
                     segment = segment,
+                    selected = segment.index !in state.deselectedSegmentIndices,
+                    onToggleSelected = { onEvent(VideoSplitterUiEvent.ToggleSegmentSelected(segment.index)) },
                     onPickCover = {
                         pendingCoverTarget = segment.index
                         onEvent(VideoSplitterUiEvent.PrepareCoverTarget(segment.index))
@@ -331,7 +342,7 @@ fun VideoSplitterScreen(
         ) {
             Button(
                 onClick = { onEvent(VideoSplitterUiEvent.RequestBatchExport) },
-                enabled = state.hasRealSource,
+                enabled = state.hasRealSource && state.selectedSegmentCount > 0,
                 shape = RoundedCornerShape(18.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = NexoViolet),
                 modifier = Modifier
@@ -347,7 +358,7 @@ fun VideoSplitterScreen(
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
                     text = if (state.hasRealSource) {
-                        "${stringResource(R.string.splitter_export_cta)} (${state.segments.size} ${stringResource(R.string.splitter_export_suffix)})"
+                        "${stringResource(R.string.splitter_export_cta)} (${state.selectedSegmentCount} ${stringResource(R.string.splitter_export_suffix)})"
                     } else {
                         stringResource(R.string.splitter_pick_video_first)
                     },

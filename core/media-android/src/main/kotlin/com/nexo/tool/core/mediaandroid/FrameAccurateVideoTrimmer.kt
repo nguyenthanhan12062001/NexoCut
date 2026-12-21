@@ -9,6 +9,7 @@ import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import android.media.MediaMetadataRetriever
 import android.media.MediaMuxer
 import android.net.Uri
 import java.io.File
@@ -17,13 +18,11 @@ import java.nio.ByteBuffer
 /**
  * Frame-accurate video trimmer that decodes from the preceding sync frame,
  * drops frames outside [startUs, endUs], and re-encodes via EGL14 + H.264/AVC MediaCodec
- * with exact presentation timestamps while preserving audio in-range.
+ * with dynamic bitrate scaling, interleaved audio/video muxing, stall watchdog, and cancellation.
  */
 internal object FrameAccurateVideoTrimmer {
 
     private const val TIMEOUT_US = 10_000L
-    private const val COPY_BUFFER_BYTES = 1024 * 1024
-
     private const val INTRO_HOLD_DURATION_US = 500_000L
 
     fun exportSegment(
@@ -33,10 +32,12 @@ internal object FrameAccurateVideoTrimmer {
         endUs: Long,
         outFile: File,
         coverIntroBitmap: Bitmap? = null,
+        checkCancelled: () -> Unit = {},
         onProgress: (Int) -> Unit
     ) {
         if (outFile.exists()) outFile.delete()
         val spanUs = (endUs - startUs).coerceAtLeast(1_000L)
+        val retrieverBitrateBps = readRetrieverBitrate(context, sourceUri)
 
         val videoExtractor = MediaExtractor()
         val audioExtractor = MediaExtractor()
@@ -44,12 +45,15 @@ internal object FrameAccurateVideoTrimmer {
         var encoder: MediaCodec? = null
         var blitter: EglVideoSurfaceBlitter? = null
         var muxer: MediaMuxer? = null
+        var muxerStarted = false
+        var completedOk = false
 
         try {
             videoExtractor.setDataSource(context, sourceUri, null)
             val srcVideoIdx = findTrack(videoExtractor, "video/")
             require(srcVideoIdx >= 0) { "No video track found in source file" }
             val inputFormat = videoExtractor.getTrackFormat(srcVideoIdx)
+            MediaIoHelpers.applyBackgroundCodecPriority(inputFormat)
             videoExtractor.selectTrack(srcVideoIdx)
             if (startUs > 0L) videoExtractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
 
@@ -57,21 +61,27 @@ internal object FrameAccurateVideoTrimmer {
             val height = inputFormat.getIntOrDefault(MediaFormat.KEY_HEIGHT, 720).coerceAtLeast(16) / 2 * 2
             val rotation = inputFormat.getIntOrDefault(MediaFormat.KEY_ROTATION, 0)
             val fps = inputFormat.getIntOrDefault(MediaFormat.KEY_FRAME_RATE, 30).coerceIn(15, 60)
-            val srcBitrate = inputFormat.getIntOrDefault(MediaFormat.KEY_BIT_RATE, 4_000_000)
-                .coerceIn(1_200_000, 10_000_000)
+            val trackBitrate = inputFormat.getIntOrDefault(MediaFormat.KEY_BIT_RATE, 0)
+            val targetBitrate = MediaIoHelpers.computeDynamicVideoBitrate(
+                width = width,
+                height = height,
+                fps = fps,
+                trackBitrateBps = trackBitrate,
+                retrieverBitrateBps = retrieverBitrateBps
+            )
 
             val outVideoFormat = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
                 setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-                setInteger(MediaFormat.KEY_BIT_RATE, srcBitrate)
+                setInteger(MediaFormat.KEY_BIT_RATE, targetBitrate)
                 setInteger(MediaFormat.KEY_FRAME_RATE, fps)
                 setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+                MediaIoHelpers.applyBackgroundCodecPriority(this)
             }
 
             encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC).apply {
                 configure(outVideoFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             }
-            val inputSurface = encoder.createInputSurface()
-            blitter = EglVideoSurfaceBlitter(inputSurface)
+            blitter = EglVideoSurfaceBlitter(encoder.createInputSurface())
             encoder.start()
 
             val inputMime = inputFormat.getString(MediaFormat.KEY_MIME) ?: error("Missing video MIME type")
@@ -86,13 +96,16 @@ internal object FrameAccurateVideoTrimmer {
                 audioExtractor.selectTrack(srcAudioIdx)
                 if (startUs > 0L) audioExtractor.seekTo(startUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
             }
+            val audioBuf = if (srcAudioIdx >= 0) MediaIoHelpers.allocateCopyBuffer(audioExtractor) else null
+            val audioInfo = MediaCodec.BufferInfo()
+            var audioFirstPts = Long.MIN_VALUE
+            var audioDone = srcAudioIdx < 0
 
             muxer = MediaMuxer(outFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
             if (rotation != 0) muxer.setOrientationHint(rotation)
 
             var muxVideoTrack = -1
             var muxAudioTrack = -1
-            var muxerStarted = false
             val decInfo = MediaCodec.BufferInfo()
             val encInfo = MediaCodec.BufferInfo()
             var inputDone = false
@@ -100,23 +113,57 @@ internal object FrameAccurateVideoTrimmer {
             var encoderDone = false
             var firstFrameWritten = false
             var lastReported = 10
+            val watchdog = MediaIoHelpers.CodecProgressWatchdog()
 
             val introFrameCount = if (coverIntroBitmap != null) {
                 ((INTRO_HOLD_DURATION_US * fps) / 1_000_000L).toInt().coerceIn(2, 30)
-            } else {
-                0
-            }
+            } else 0
             val frameStepUs = (1_000_000L / fps.toLong()).coerceAtLeast(16_667L)
             val ptsOffsetUs = introFrameCount.toLong() * frameStepUs
             val totalOutSpanUs = (spanUs + ptsOffsetUs).coerceAtLeast(1_000L)
 
+            fun interleaveAudioUpTo(targetOutPtsUs: Long) {
+                if (!muxerStarted || audioDone || muxAudioTrack < 0 || audioBuf == null) return
+                while (true) {
+                    checkCancelled()
+                    val pts = audioExtractor.sampleTime
+                    if (pts < 0L || pts > endUs) {
+                        audioDone = true
+                        break
+                    }
+                    if (pts < startUs) {
+                        audioExtractor.advance()
+                        continue
+                    }
+                    val first = if (audioFirstPts == Long.MIN_VALUE) pts.also { audioFirstPts = it } else audioFirstPts
+                    val outPts = ptsOffsetUs + (pts - first).coerceAtLeast(0L)
+                    if (outPts > targetOutPtsUs) break
+                    audioInfo.offset = 0
+                    val size = audioExtractor.readSampleData(audioBuf, 0)
+                    if (size < 0) {
+                        audioDone = true
+                        break
+                    }
+                    audioInfo.size = size
+                    audioInfo.presentationTimeUs = outPts
+                    audioInfo.flags = audioExtractor.sampleFlags
+                    muxer.writeSampleData(muxAudioTrack, audioBuf, audioInfo)
+                    audioExtractor.advance()
+                }
+            }
+
             fun drainEncoder(endOfStream: Boolean) {
                 if (endOfStream) encoder.signalEndOfInputStream()
                 while (true) {
+                    checkCancelled()
                     val outIdx = encoder.dequeueOutputBuffer(encInfo, if (endOfStream) TIMEOUT_US else 0L)
                     when {
-                        outIdx == MediaCodec.INFO_TRY_AGAIN_LATER -> if (!endOfStream) break
+                        outIdx == MediaCodec.INFO_TRY_AGAIN_LATER -> {
+                            watchdog.checkStalled("video encoder drain")
+                            if (!endOfStream) break
+                        }
                         outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                            watchdog.markProgress()
                             muxVideoTrack = muxer.addTrack(encoder.outputFormat)
                             if (srcAudioIdx >= 0) {
                                 muxAudioTrack = muxer.addTrack(audioExtractor.getTrackFormat(srcAudioIdx))
@@ -125,15 +172,17 @@ internal object FrameAccurateVideoTrimmer {
                             muxerStarted = true
                         }
                         outIdx >= 0 -> {
+                            watchdog.markProgress()
                             val data = encoder.getOutputBuffer(outIdx)
                             if (data != null && encInfo.size > 0 && muxerStarted &&
                                 (encInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0
                             ) {
+                                interleaveAudioUpTo(encInfo.presentationTimeUs)
                                 data.position(encInfo.offset)
                                 data.limit(encInfo.offset + encInfo.size)
                                 muxer.writeSampleData(muxVideoTrack, data, encInfo)
-                                val pct = (10 + ((encInfo.presentationTimeUs * 72L) / totalOutSpanUs)).toInt()
-                                    .coerceIn(10, 82)
+                                val pct = (10 + ((encInfo.presentationTimeUs * 76L) / totalOutSpanUs)).toInt()
+                                    .coerceIn(10, 86)
                                 if (pct - lastReported >= 6) {
                                     lastReported = pct
                                     onProgress(pct)
@@ -153,6 +202,7 @@ internal object FrameAccurateVideoTrimmer {
                 val orientedCover = prepareCoverSurfaceBitmap(coverIntroBitmap, width, height, rotation)
                 try {
                     for (i in 0 until introFrameCount) {
+                        checkCancelled()
                         firstFrameWritten = true
                         blitter.drawBitmapFrame(orientedCover, i.toLong() * frameStepUs)
                         drainEncoder(endOfStream = false)
@@ -163,9 +213,11 @@ internal object FrameAccurateVideoTrimmer {
             }
 
             while (!encoderDone) {
+                checkCancelled()
                 if (!inputDone) {
                     val inIdx = decoder.dequeueInputBuffer(TIMEOUT_US)
                     if (inIdx >= 0) {
+                        watchdog.markProgress()
                         val inBuf = decoder.getInputBuffer(inIdx)!!
                         val size = videoExtractor.readSampleData(inBuf, 0)
                         val pts = videoExtractor.sampleTime
@@ -182,6 +234,7 @@ internal object FrameAccurateVideoTrimmer {
                 if (!decoderDone) {
                     val decIdx = decoder.dequeueOutputBuffer(decInfo, TIMEOUT_US)
                     if (decIdx >= 0) {
+                        watchdog.markProgress()
                         val eos = (decInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
                         val pts = decInfo.presentationTimeUs
                         val inRange = decInfo.size > 0 && pts >= startUs && pts <= endUs
@@ -197,6 +250,7 @@ internal object FrameAccurateVideoTrimmer {
                             drainEncoder(endOfStream = false)
                         }
                     } else {
+                        watchdog.checkStalled("video decoder")
                         drainEncoder(endOfStream = false)
                     }
                 } else {
@@ -205,9 +259,12 @@ internal object FrameAccurateVideoTrimmer {
             }
 
             require(firstFrameWritten) { "No frames found inside selected time range" }
-            if (muxerStarted && srcAudioIdx >= 0 && muxAudioTrack >= 0) {
-                copyAudioInRange(audioExtractor, muxer, muxAudioTrack, startUs, endUs, ptsOffsetUs)
+            if (muxerStarted && !audioDone) {
+                interleaveAudioUpTo(Long.MAX_VALUE)
             }
+            MediaIoHelpers.safeStopMuxerOrThrow(muxer, muxerStarted)
+            muxerStarted = false
+            completedOk = true
             onProgress(90)
         } finally {
             runCatching { decoder?.stop() }
@@ -215,40 +272,22 @@ internal object FrameAccurateVideoTrimmer {
             runCatching { encoder?.stop() }
             runCatching { encoder?.release() }
             runCatching { blitter?.close() }
-            runCatching { muxer?.stop() }
+            if (!completedOk && muxerStarted) runCatching { muxer?.stop() }
             runCatching { muxer?.release() }
             runCatching { videoExtractor.release() }
             runCatching { audioExtractor.release() }
         }
     }
 
-    private fun copyAudioInRange(
-        extractor: MediaExtractor,
-        muxer: MediaMuxer,
-        dstTrack: Int,
-        startUs: Long,
-        endUs: Long,
-        ptsOffsetUs: Long = 0L
-    ) {
-        val buf = ByteBuffer.allocate(COPY_BUFFER_BYTES)
-        val info = MediaCodec.BufferInfo()
-        var firstPts = Long.MIN_VALUE
-        while (true) {
-            info.offset = 0
-            val size = extractor.readSampleData(buf, 0)
-            if (size < 0) break
-            val pts = extractor.sampleTime
-            if (pts > endUs) break
-            if (pts >= startUs) {
-                if (firstPts == Long.MIN_VALUE) firstPts = pts
-                info.size = size
-                info.presentationTimeUs = ptsOffsetUs + (pts - firstPts).coerceAtLeast(0L)
-                info.flags = extractor.sampleFlags
-                muxer.writeSampleData(dstTrack, buf, info)
-            }
-            extractor.advance()
+    private fun readRetrieverBitrate(context: Context, sourceUri: Uri): Int = runCatching {
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(context, sourceUri)
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toIntOrNull() ?: 0
+        } finally {
+            runCatching { retriever.release() }
         }
-    }
+    }.getOrDefault(0)
 
     private fun prepareCoverSurfaceBitmap(
         source: Bitmap,
@@ -269,12 +308,7 @@ internal object FrameAccurateVideoTrimmer {
             canvas.translate(dstWidth / 2f, dstHeight / 2f)
             if (rot != 0) canvas.rotate((-rot).toFloat())
             canvas.scale(scale, scale)
-            canvas.drawBitmap(
-                source,
-                -source.width / 2f,
-                -source.height / 2f,
-                Paint(Paint.FILTER_BITMAP_FLAG)
-            )
+            canvas.drawBitmap(source, -source.width / 2f, -source.height / 2f, Paint(Paint.FILTER_BITMAP_FLAG))
         }
     }
 

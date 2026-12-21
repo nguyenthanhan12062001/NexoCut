@@ -14,8 +14,7 @@ import java.nio.ByteBuffer
 
 /**
  * Normalizing merge pipeline when source video clips differ in codec, resolution, or rotation.
- * Re-encodes video clips to a single H.264/AVC target resolution (letterboxed via EglVideoSurfaceBlitter)
- * and unifies audio into a continuous AAC-LC stereo 44.1kHz stream.
+ * Adds background codec priority, cooperative cancellation, stall watchdogs, and strict muxer stop.
  */
 internal object SmartMediaMergeTranscoder {
 
@@ -51,6 +50,7 @@ internal object SmartMediaMergeTranscoder {
         context: Context,
         plan: MergePlan,
         outFile: File,
+        checkCancelled: () -> Unit = {},
         onProgress: (Int) -> Unit
     ): File {
         if (outFile.exists()) outFile.delete()
@@ -58,12 +58,14 @@ internal object SmartMediaMergeTranscoder {
         val targetW = normalizeDim(firstSpec.width, 1280)
         val targetH = normalizeDim(firstSpec.height, 720)
         val includeAudio = plan.items.any { inspectClipSpec(context, Uri.parse(it.uriString)).hasAudio }
+        val targetBitrate = MediaIoHelpers.computeDynamicVideoBitrate(targetW, targetH, 30, TARGET_BITRATE_BPS)
 
         val outVideoFmt = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, targetW, targetH).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-            setInteger(MediaFormat.KEY_BIT_RATE, TARGET_BITRATE_BPS)
+            setInteger(MediaFormat.KEY_BIT_RATE, targetBitrate)
             setInteger(MediaFormat.KEY_FRAME_RATE, 30)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
+            MediaIoHelpers.applyBackgroundCodecPriority(this)
         }
         val outAudioFmt = MediaFormat.createAudioFormat(
             MediaFormat.MIMETYPE_AUDIO_AAC,
@@ -73,12 +75,15 @@ internal object SmartMediaMergeTranscoder {
             setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
             setInteger(MediaFormat.KEY_BIT_RATE, AUDIO_BITRATE)
             setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 64 * 1024)
+            MediaIoHelpers.applyBackgroundCodecPriority(this)
         }
 
         var vEncoder: MediaCodec? = null
         var aEncoder: MediaCodec? = null
         var blitter: EglVideoSurfaceBlitter? = null
         var muxer: MediaMuxer? = null
+        var muxStarted = false
+        var completedOk = false
 
         try {
             vEncoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC).apply {
@@ -98,7 +103,7 @@ internal object SmartMediaMergeTranscoder {
             if (firstSpec.rotation != 0) muxer.setOrientationHint(firstSpec.rotation)
             var muxVideoTrack = -1
             var muxAudioTrack = -1
-            var muxStarted = false
+            val watchdog = MediaIoHelpers.CodecProgressWatchdog()
 
             fun tryStartMuxer() {
                 if (!muxStarted && muxVideoTrack >= 0 && (!includeAudio || muxAudioTrack >= 0)) {
@@ -126,15 +131,21 @@ internal object SmartMediaMergeTranscoder {
                 if (endOfStream) vEncoder.signalEndOfInputStream()
                 val info = MediaCodec.BufferInfo()
                 while (true) {
+                    checkCancelled()
                     val idx = vEncoder.dequeueOutputBuffer(info, if (endOfStream) TIMEOUT_US else 0L)
                     when {
-                        idx == MediaCodec.INFO_TRY_AGAIN_LATER -> if (!endOfStream) return false
+                        idx == MediaCodec.INFO_TRY_AGAIN_LATER -> {
+                            watchdog.checkStalled("merge video encoder")
+                            if (!endOfStream) return false
+                        }
                         idx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                            watchdog.markProgress()
                             muxVideoTrack = muxer.addTrack(vEncoder.outputFormat)
                             tryStartMuxer()
                             flushPendingIfStarted()
                         }
                         idx >= 0 -> {
+                            watchdog.markProgress()
                             val buf = vEncoder.getOutputBuffer(idx)
                             if (buf != null && info.size > 0 && (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
                                 val bytes = ByteArray(info.size)
@@ -155,15 +166,21 @@ internal object SmartMediaMergeTranscoder {
                 val enc = aEncoder ?: return true
                 val info = MediaCodec.BufferInfo()
                 while (true) {
+                    checkCancelled()
                     val idx = enc.dequeueOutputBuffer(info, if (endOfStream) TIMEOUT_US else 0L)
                     when {
-                        idx == MediaCodec.INFO_TRY_AGAIN_LATER -> if (!endOfStream) return false
+                        idx == MediaCodec.INFO_TRY_AGAIN_LATER -> {
+                            watchdog.checkStalled("merge audio encoder")
+                            if (!endOfStream) return false
+                        }
                         idx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                            watchdog.markProgress()
                             muxAudioTrack = muxer.addTrack(enc.outputFormat)
                             tryStartMuxer()
                             flushPendingIfStarted()
                         }
                         idx >= 0 -> {
+                            watchdog.markProgress()
                             val buf = enc.getOutputBuffer(idx)
                             if (buf != null && info.size > 0 && (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
                                 val bytes = ByteArray(info.size)
@@ -185,6 +202,7 @@ internal object SmartMediaMergeTranscoder {
             val totalClips = plan.items.size
 
             plan.items.forEachIndexed { idx, item ->
+                checkCancelled()
                 val clipDurationUs = transcodeSingleClipVideo(
                     context = context,
                     item = item,
@@ -193,6 +211,8 @@ internal object SmartMediaMergeTranscoder {
                     targetRotation = firstSpec.rotation,
                     timelineOffsetUs = timelineOffsetUs,
                     blitter = blitter,
+                    watchdog = watchdog,
+                    checkCancelled = checkCancelled,
                     drainVideo = { drainVideoEncoder(false) }
                 )
                 if (aEncoder != null) {
@@ -202,6 +222,7 @@ internal object SmartMediaMergeTranscoder {
                         clipDurationUs = clipDurationUs,
                         encoder = aEncoder,
                         totalFramesFedBefore = audioSampleFramesFed,
+                        checkCancelled = checkCancelled,
                         drainAudio = { drainAudioEncoder(false) }
                     )
                 }
@@ -216,13 +237,16 @@ internal object SmartMediaMergeTranscoder {
                     aEncoder.queueInputBuffer(inIdx, 0, 0, eosPts, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                 }
                 while (!drainAudioEncoder(endOfStream = true)) {
-                    // Drain final AAC frames
+                    checkCancelled()
                 }
             }
             while (!drainVideoEncoder(endOfStream = true)) {
-                // Drain final AVC frames
+                checkCancelled()
             }
             flushPendingIfStarted()
+            MediaIoHelpers.safeStopMuxerOrThrow(muxer, muxStarted)
+            muxStarted = false
+            completedOk = true
             onProgress(92)
             return outFile
         } finally {
@@ -231,7 +255,7 @@ internal object SmartMediaMergeTranscoder {
             runCatching { aEncoder?.stop() }
             runCatching { aEncoder?.release() }
             runCatching { blitter?.close() }
-            runCatching { muxer?.stop() }
+            if (!completedOk && muxStarted) runCatching { muxer?.stop() }
             runCatching { muxer?.release() }
         }
     }
@@ -244,6 +268,8 @@ internal object SmartMediaMergeTranscoder {
         targetRotation: Int,
         timelineOffsetUs: Long,
         blitter: EglVideoSurfaceBlitter,
+        watchdog: MediaIoHelpers.CodecProgressWatchdog,
+        checkCancelled: () -> Unit,
         drainVideo: () -> Unit
     ): Long {
         val extractor = MediaExtractor()
@@ -253,6 +279,7 @@ internal object SmartMediaMergeTranscoder {
             val vIdx = findTrack(extractor, "video/")
             require(vIdx >= 0) { "'${item.displayName}' has no video track" }
             val fmt = extractor.getTrackFormat(vIdx)
+            MediaIoHelpers.applyBackgroundCodecPriority(fmt)
             extractor.selectTrack(vIdx)
 
             val srcW = fmt.getIntOrDefault(MediaFormat.KEY_WIDTH, targetW)
@@ -273,9 +300,11 @@ internal object SmartMediaMergeTranscoder {
             var maxRelPts = 0L
 
             while (!outDone) {
+                checkCancelled()
                 if (!inDone) {
                     val inIdx = decoder.dequeueInputBuffer(TIMEOUT_US)
                     if (inIdx >= 0) {
+                        watchdog.markProgress()
                         val size = extractor.readSampleData(decoder.getInputBuffer(inIdx)!!, 0)
                         if (size < 0) {
                             decoder.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
@@ -288,6 +317,7 @@ internal object SmartMediaMergeTranscoder {
                 }
                 val outIdx = decoder.dequeueOutputBuffer(decInfo, TIMEOUT_US)
                 if (outIdx >= 0) {
+                    watchdog.markProgress()
                     val eos = (decInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
                     val doRender = decInfo.size > 0
                     decoder.releaseOutputBuffer(outIdx, doRender)
@@ -300,6 +330,7 @@ internal object SmartMediaMergeTranscoder {
                     drainVideo()
                     if (eos) outDone = true
                 } else {
+                    watchdog.checkStalled("merge video decoder")
                     drainVideo()
                 }
             }

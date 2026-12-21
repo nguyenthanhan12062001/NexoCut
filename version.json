@@ -7,31 +7,40 @@
     "betaPattern": "^v\\d+\\.\\d+\\.\\d+-beta\\.\\d+$",
     "stablePattern": "^v\\d+\\.\\d+\\.\\d+$"
   },
-  "maxIssuedVersionCode": 8,
+  "maxIssuedVersionCode": 10,
   "defaultChannel": "stable",
   "channels": {
     "stable": {
-      "versionName": "1.5.0",
-      "versionCode": 7,
+      "versionName": "1.6.0",
+      "versionCode": 9,
       "minSupportedVersionCode": 1,
       "status": "draft",
-      "releaseTag": "v1.5.0",
-      "releaseDate": "2026-12-20",
+      "releaseTag": "v1.6.0",
+      "releaseDate": "2026-12-21",
       "markAsLatest": true,
-      "releaseNotes": "Nâng cấp v1.5.0: Hoàn thiện hệ thống quản lý ảnh thu nhỏ video (hỗ trợ cả Chế độ MP4 metadata covr và Chế độ Chèn khung hình đầu 0.5s), tự động trích xuất lại ảnh thu nhỏ khi thay đổi thời lượng đoạn, đồng thời tối ưu hiệu năng decode & quét MediaScanner."
+      "releaseNotes": "Nâng cấp v1.6.0: Tối ưu chống ANR (thumbnail tuần tự theo batch, HandlerThread cho EGL, hủy hợp tác + watchdog MediaCodec), bảo toàn góc xoay & ghi file nguyên tử .tmp chống ghi đè, streaming MP3 & PCM16 tiết kiệm RAM, lưu & khôi phục hàng đợi, Hủy tất cả + ETA, chia đều phần + Undo/Redo điểm cắt + chọn đoạn, nhận ACTION_SEND & chia sẻ hàng loạt ACTION_SEND_MULTIPLE, nén HEVC có điều kiện, giữ ViewModel khi xoay màn hình, WAKE_LOCK + Android 15 onTimeout, và bật R8 cho bản release."
     },
     "beta": {
-      "versionName": "1.6.0-beta.1",
-      "versionCode": 8,
+      "versionName": "1.7.0-beta.1",
+      "versionCode": 10,
       "minSupportedVersionCode": 1,
       "status": "draft",
-      "releaseTag": "v1.6.0-beta.1",
-      "releaseDate": "2026-12-20",
+      "releaseTag": "v1.7.0-beta.1",
+      "releaseDate": "2026-12-21",
       "markAsLatest": false,
-      "releaseNotes": "Nhánh Beta chuẩn bị chu kỳ kế tiếp sau v1.5.0."
+      "releaseNotes": "Nhánh Beta chuẩn bị chu kỳ kế tiếp sau v1.6.0."
     }
   },
   "history": [
+    {
+      "channel": "stable",
+      "versionName": "1.5.0",
+      "versionCode": 7,
+      "releaseTag": "v1.5.0",
+      "releaseDate": "2026-12-20",
+      "status": "released",
+      "releaseNotes": "Nâng cấp v1.5.0: Hoàn thiện hệ thống quản lý ảnh thu nhỏ video (hỗ trợ cả Chế độ MP4 metadata covr và Chế độ Chèn khung hình đầu 0.5s), tự động trích xuất lại ảnh thu nhỏ khi thay đổi thời lượng đoạn, đồng thời tối ưu hiệu năng decode & quét MediaScanner."
+    },
     {
       "channel": "stable",
       "versionName": "1.4.0",

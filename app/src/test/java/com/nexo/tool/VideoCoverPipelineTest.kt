@@ -147,7 +147,7 @@ class VideoCoverPipelineTest {
         advanceUntilIdle()
         assertNull(vm.uiState.value.activeCoverTargetIndex)
         assertTrue(vm.uiState.value.segments[1].cover.isCustomCover)
-        assertEquals("file:///cache/seg_2.jpg", vm.uiState.value.segments[1].cover.uriString)
+        assertEquals("file:///cache/seg_60000.jpg", vm.uiState.value.segments[1].cover.uriString)
 
         // Apply batch cover to all segments and change setting to VIDEO_INTRO_FRAME
         embedMode = VideoCoverEmbedMode.VIDEO_INTRO_FRAME

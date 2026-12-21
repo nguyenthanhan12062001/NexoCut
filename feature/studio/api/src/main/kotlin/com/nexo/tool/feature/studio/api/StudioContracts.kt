@@ -17,7 +17,7 @@ sealed interface NexoDestination {
 data class StudioUiState(
     val searchQuery: String = "",
     val recentProjects: List<RecentProject> = emptyList(),
-    val appVersionLabel: String = "v1.5.0"
+    val appVersionLabel: String = "v1.6.0"
 )
 
 sealed interface StudioUiEvent {
@@ -28,5 +28,6 @@ sealed interface StudioUiEvent {
     data object OpenMerge : StudioUiEvent
     data object OpenCompress : StudioUiEvent
     data class OpenRecentProject(val project: RecentProject) : StudioUiEvent
+    data class DeleteRecentProject(val projectId: String) : StudioUiEvent
     data object ClearRecentProjects : StudioUiEvent
 }

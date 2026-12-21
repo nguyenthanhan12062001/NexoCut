@@ -250,4 +250,24 @@
     <string name="splitter_cover_mode_frame_hint">Đang dùng Khung hình đầu 0.5s • Hiện ảnh thu nhỏ trực tiếp trên Android &amp; trình phát</string>
     <string name="splitter_cover_mode_switch_frame">Bật Khung hình đầu</string>
     <string name="splitter_cover_mode_switch_atom">Dùng Metadata (covr)</string>
+    <string name="splitter_msg_pick_to_play">Vui lòng chọn video để phát</string>
+    <string name="splitter_msg_scrub_to_cut">Hãy kéo thanh thời gian cách đầu/cuối ít nhất 1 giây để cắt</string>
+    <string name="splitter_msg_preset_applied">Đã áp dụng mẫu cắt</string>
+    <string name="splitter_msg_pick_before_export">Vui lòng chọn video trước khi xuất</string>
+    <string name="splitter_msg_no_segments_selected">Chưa chọn đoạn nào để xuất</string>
+    <string name="splitter_split_by_parts_label">Chia nhanh theo số phần</string>
+    <string name="splitter_split_parts_chip">%1$d phần</string>
+    <string name="splitter_undo_cut">Hoàn tác</string>
+    <string name="splitter_redo_cut">Làm lại</string>
+    <string name="splitter_select_all">Chọn tất cả (%1$d/%2$d)</string>
+    <string name="splitter_deselect_all">Bỏ chọn hết</string>
+    <string name="queue_cancel_all">Hủy tất cả</string>
+    <string name="queue_share_all">Chia sẻ tất cả (%1$d)</string>
+    <string name="queue_overall_progress">Tổng tiến độ %1$d%%</string>
+    <string name="queue_eta_seconds">Còn ~%1$ds</string>
+    <string name="queue_eta_minutes">Còn ~%1$dp %2$ds</string>
+    <string name="share_all_chooser_title">Chia sẻ tất cả video đã xuất</string>
+    <string name="compress_hevc_title">Nén HEVC (H.265)</string>
+    <string name="compress_hevc_subtitle">Dung lượng nhỏ hơn cùng chất lượng • Chỉ hiện khi thiết bị hỗ trợ encoder HEVC</string>
+    <string name="studio_delete_recent">Xóa mục này</string>
 </resources>

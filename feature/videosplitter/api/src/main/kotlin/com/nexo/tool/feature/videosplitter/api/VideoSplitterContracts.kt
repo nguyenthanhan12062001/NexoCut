@@ -16,6 +16,9 @@ data class VideoSplitterUiState(
     val overlapMs: Long = 3_000L,
     val customCutPointsMs: List<Long> = listOf(60_000L, 120_000L, 180_000L),
     val segments: List<VideoSegment> = emptyList(),
+    val deselectedSegmentIndices: Set<Int> = emptySet(),
+    val canUndoCuts: Boolean = false,
+    val canRedoCuts: Boolean = false,
     val activeCoverTargetIndex: Int? = null,
     val batchCover: CoverRef = CoverRef(),
     val engineBackend: String = "",
@@ -24,6 +27,15 @@ data class VideoSplitterUiState(
     val frameAccurate: Boolean = false
 ) {
     val hasRealSource: Boolean get() = !sourceUriString.isNullOrBlank()
+    val selectedSegmentCount: Int get() = segments.count { it.index !in deselectedSegmentIndices }
+}
+
+enum class SplitterMessageKey {
+    PICK_VIDEO_TO_PLAY,
+    SCRUB_TO_CUT,
+    PRESET_APPLIED,
+    PICK_VIDEO_BEFORE_EXPORT,
+    NO_SEGMENTS_SELECTED
 }
 
 sealed interface VideoSplitterUiEvent {
@@ -34,8 +46,13 @@ sealed interface VideoSplitterUiEvent {
     data class SelectMode(val mode: SplitMode) : VideoSplitterUiEvent
     data class AdjustOverlap(val deltaMs: Long) : VideoSplitterUiEvent
     data class AdjustSegmentDuration(val deltaMs: Long) : VideoSplitterUiEvent
+    data class SplitByParts(val partCount: Int) : VideoSplitterUiEvent
     data class AddCustomCutAt(val positionMs: Long) : VideoSplitterUiEvent
     data object CutAtPlayhead : VideoSplitterUiEvent
+    data object UndoCustomCut : VideoSplitterUiEvent
+    data object RedoCustomCut : VideoSplitterUiEvent
+    data class ToggleSegmentSelected(val segmentIndex: Int) : VideoSplitterUiEvent
+    data class SelectAllSegments(val selected: Boolean) : VideoSplitterUiEvent
     data class ToggleFrameAccurate(val enabled: Boolean) : VideoSplitterUiEvent
     data class RemoveCustomCut(val positionMs: Long) : VideoSplitterUiEvent
     data class PrepareCoverTarget(val segmentIndex: Int) : VideoSplitterUiEvent
@@ -49,4 +66,5 @@ sealed interface VideoSplitterUiEvent {
 sealed interface VideoSplitterEffect {
     data class ExportQueued(val segmentCount: Int) : VideoSplitterEffect
     data class ShowMessage(val text: String) : VideoSplitterEffect
+    data class ShowLocalizedMessage(val key: SplitterMessageKey) : VideoSplitterEffect
 }

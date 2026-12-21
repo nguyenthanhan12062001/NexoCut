@@ -29,6 +29,26 @@ internal fun shareExportedMedia(
     }.getOrDefault(false)
 }
 
+internal fun shareMultipleExportedMedia(
+    context: Context,
+    outputPaths: List<String>
+): Boolean {
+    val uris = ArrayList(outputPaths.mapNotNull { resolveShareUri(context, it) })
+    if (uris.isEmpty()) return false
+    val intent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+        type = "video/*"
+        putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    return runCatching {
+        val chooser = Intent.createChooser(intent, context.getString(R.string.share_all_chooser_title)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(chooser)
+        true
+    }.getOrDefault(false)
+}
+
 private fun resolveShareUri(context: Context, location: String): Uri? {
     if (location.startsWith("content://")) {
         return Uri.parse(location)

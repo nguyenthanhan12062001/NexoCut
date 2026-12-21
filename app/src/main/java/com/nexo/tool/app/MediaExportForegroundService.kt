@@ -10,30 +10,54 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.nexo.tool.core.ui.R
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 
 /**
  * Play-compliant foreground service (foregroundServiceType="dataSync") keeping long media
- * split/merge/compression exports alive cleanly when the user backgrounds NexoCut.
+ * exports alive when backgrounded. Holds a timeout-bounded PARTIAL_WAKE_LOCK, observes
+ * ExportJobProgressHub directly, and implements Android 15+ onTimeout cleanly.
  */
 class MediaExportForegroundService : Service() {
 
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var observerJob: Job? = null
+    private var wakeLock: PowerManager.WakeLock? = null
+
     override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        startObservingHub()
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
+                releaseWakeLock()
                 stopForegroundCompat()
                 stopSelf()
             }
             ACTION_UPDATE -> {
                 ensureChannel()
-                val fileName = intent.getStringExtra(EXTRA_FILE_NAME).orEmpty().ifBlank { getString(R.string.app_name) }
-                val progress = intent.getIntExtra(EXTRA_PROGRESS, 0).coerceIn(0, 100)
-                val activeCount = intent.getIntExtra(EXTRA_ACTIVE_COUNT, 1).coerceAtLeast(1)
+                acquireWakeLock()
+                val snap = ExportJobProgressHub.snapshot.value
+                val fileName = snap?.fileName
+                    ?: intent.getStringExtra(EXTRA_FILE_NAME).orEmpty().ifBlank { getString(R.string.app_name) }
+                val progress = snap?.progressPercent
+                    ?: intent.getIntExtra(EXTRA_PROGRESS, 0).coerceIn(0, 100)
+                val activeCount = snap?.activeCount
+                    ?: intent.getIntExtra(EXTRA_ACTIVE_COUNT, 1).coerceAtLeast(1)
                 val notification = buildNotification(fileName, progress, activeCount)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
@@ -43,6 +67,57 @@ class MediaExportForegroundService : Service() {
             }
         }
         return START_NOT_STICKY
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        ExportJobProgressHub.clear()
+        releaseWakeLock()
+        stopForegroundCompat()
+        stopSelf(startId)
+    }
+
+    override fun onDestroy() {
+        observerJob?.cancel()
+        serviceScope.cancel()
+        releaseWakeLock()
+        super.onDestroy()
+    }
+
+    private fun startObservingHub() {
+        observerJob?.cancel()
+        observerJob = serviceScope.launch {
+            ExportJobProgressHub.snapshot.collectLatest { snap ->
+                val nm = getSystemService(NotificationManager::class.java) ?: return@collectLatest
+                if (snap == null) {
+                    releaseWakeLock()
+                    stopForegroundCompat()
+                    stopSelf()
+                } else {
+                    ensureChannel()
+                    nm.notify(NOTIFICATION_ID, buildNotification(snap.fileName, snap.progressPercent, snap.activeCount))
+                }
+            }
+        }
+    }
+
+    private fun acquireWakeLock() {
+        if (wakeLock?.isHeld == true) return
+        runCatching {
+            val pm = getSystemService(PowerManager::class.java) ?: return
+            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "NexoCut::ExportWakeLock").apply {
+                setReferenceCounted(false)
+                acquire(WAKE_LOCK_TIMEOUT_MS)
+            }
+        }
+    }
+
+    private fun releaseWakeLock() {
+        runCatching {
+            wakeLock?.let { lock ->
+                if (lock.isHeld) lock.release()
+            }
+        }
+        wakeLock = null
     }
 
     private fun buildNotification(fileName: String, progress: Int, activeCount: Int): Notification {
@@ -98,8 +173,10 @@ class MediaExportForegroundService : Service() {
         private const val EXTRA_FILE_NAME = "extra_file_name"
         private const val EXTRA_PROGRESS = "extra_progress"
         private const val EXTRA_ACTIVE_COUNT = "extra_active_count"
+        private const val WAKE_LOCK_TIMEOUT_MS = 10L * 60L * 1_000L
 
         fun updateProgress(context: Context, fileName: String, progressPercent: Int, activeCount: Int) {
+            ExportJobProgressHub.publish(fileName, progressPercent, activeCount)
             runCatching {
                 val appCtx = context.applicationContext
                 val intent = Intent(appCtx, MediaExportForegroundService::class.java).apply {
@@ -113,6 +190,7 @@ class MediaExportForegroundService : Service() {
         }
 
         fun stop(context: Context) {
+            ExportJobProgressHub.clear()
             runCatching {
                 val appCtx = context.applicationContext
                 val intent = Intent(appCtx, MediaExportForegroundService::class.java).apply {

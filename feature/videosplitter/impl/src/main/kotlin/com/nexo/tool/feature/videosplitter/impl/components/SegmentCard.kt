@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -38,7 +39,9 @@ import com.nexo.tool.core.ui.components.CoverThumbnail
 internal fun SegmentCard(
     segment: VideoSegment,
     onPickCover: () -> Unit,
-    onEdit: () -> Unit
+    onEdit: () -> Unit,
+    selected: Boolean = true,
+    onToggleSelected: (() -> Unit)? = null
 ) {
     val overlapSec = segment.appliedOverlapMs / 1000L
     val timeRangeText = "${TimeFormatter.formatMmSs(segment.exportStartMs)} – ${TimeFormatter.formatMmSs(segment.exportEndMs)}"
@@ -70,9 +73,16 @@ internal fun SegmentCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                .padding(start = if (onToggleSelected != null) 2.dp else 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            if (onToggleSelected != null) {
+                Checkbox(
+                    checked = selected,
+                    onCheckedChange = { onToggleSelected() },
+                    modifier = Modifier.testTag("segment_select_checkbox_${segment.index}")
+                )
+            }
             Box(
                 modifier = Modifier
                     .size(56.dp)

@@ -12,6 +12,8 @@ import android.opengl.GLES11Ext
 import android.opengl.GLES20
 import android.opengl.GLUtils
 import android.opengl.Matrix
+import android.os.Handler
+import android.os.HandlerThread
 import android.view.Surface
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -42,6 +44,7 @@ internal class EglVideoSurfaceBlitter(encoderInputSurface: Surface) : AutoClosea
     private val mvpMatrix = FloatArray(16)
     private val frameSync = Any()
     private var frameAvailable = false
+    private val callbackThread = HandlerThread("nexo-frame").apply { start() }
 
     val surfaceTexture: SurfaceTexture
     val decoderOutputSurface: Surface
@@ -69,13 +72,16 @@ internal class EglVideoSurfaceBlitter(encoderInputSurface: Surface) : AutoClosea
         setupGl()
         Matrix.setIdentityM(mvpMatrix, 0)
         surfaceTexture = SurfaceTexture(textureId).apply {
-            setOnFrameAvailableListener {
-                synchronized(frameSync) {
-                    frameAvailable = true
-                    @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN")
-                    (frameSync as Object).notifyAll()
-                }
-            }
+            setOnFrameAvailableListener(
+                {
+                    synchronized(frameSync) {
+                        frameAvailable = true
+                        @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN")
+                        (frameSync as Object).notifyAll()
+                    }
+                },
+                Handler(callbackThread.looper)
+            )
         }
         decoderOutputSurface = Surface(surfaceTexture)
     }
@@ -291,6 +297,7 @@ internal class EglVideoSurfaceBlitter(encoderInputSurface: Surface) : AutoClosea
     override fun close() {
         runCatching { decoderOutputSurface.release() }
         runCatching { surfaceTexture.release() }
+        runCatching { callbackThread.quitSafely() }
         if (eglDisplay != EGL14.EGL_NO_DISPLAY) {
             runCatching {
                 EGL14.eglMakeCurrent(eglDisplay, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)

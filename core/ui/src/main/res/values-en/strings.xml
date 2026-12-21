@@ -250,4 +250,24 @@
     <string name="splitter_cover_mode_frame_hint">Using 0.5s Intro Frame • Displays your cover thumbnail across Android Files &amp; players</string>
     <string name="splitter_cover_mode_switch_frame">Use Intro Frame</string>
     <string name="splitter_cover_mode_switch_atom">Use Metadata (covr)</string>
+    <string name="splitter_msg_pick_to_play">Please pick a video file to play</string>
+    <string name="splitter_msg_scrub_to_cut">Scrub at least 1s away from start/end to cut here</string>
+    <string name="splitter_msg_preset_applied">Preset applied</string>
+    <string name="splitter_msg_pick_before_export">Please pick a video file before exporting</string>
+    <string name="splitter_msg_no_segments_selected">Select at least one segment to export</string>
+    <string name="splitter_split_by_parts_label">Quick split into equal parts</string>
+    <string name="splitter_split_parts_chip">%1$d parts</string>
+    <string name="splitter_undo_cut">Undo</string>
+    <string name="splitter_redo_cut">Redo</string>
+    <string name="splitter_select_all">Select all (%1$d/%2$d)</string>
+    <string name="splitter_deselect_all">Deselect all</string>
+    <string name="queue_cancel_all">Cancel all</string>
+    <string name="queue_share_all">Share all (%1$d)</string>
+    <string name="queue_overall_progress">Overall %1$d%%</string>
+    <string name="queue_eta_seconds">~%1$ds left</string>
+    <string name="queue_eta_minutes">~%1$dm %2$ds left</string>
+    <string name="share_all_chooser_title">Share all exported videos</string>
+    <string name="compress_hevc_title">Use HEVC (H.265)</string>
+    <string name="compress_hevc_subtitle">Smaller files at similar quality • Shown only when device supports HEVC encoding</string>
+    <string name="studio_delete_recent">Remove item</string>
 </resources>

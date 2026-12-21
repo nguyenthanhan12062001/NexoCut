@@ -9,7 +9,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,6 +30,7 @@ import com.nexo.tool.feature.settings.api.AppLanguage
 import com.nexo.tool.feature.settings.api.SettingsEffect
 import com.nexo.tool.feature.settings.impl.SettingsViewModel
 import com.nexo.tool.feature.studio.api.NexoDestination
+import com.nexo.tool.feature.videosplitter.api.SplitterMessageKey
 import com.nexo.tool.feature.videosplitter.api.VideoSplitterEffect
 import com.nexo.tool.feature.videosplitter.impl.VideoSplitterViewModel
 
@@ -52,6 +52,16 @@ internal fun NexoAppEffectCollectors(
                 is VideoSplitterEffect.ExportQueued -> {
                     onNavigate(NexoDestination.ExportQueue)
                     snackbarHostState.showSnackbar(resources.getString(R.string.snackbar_video_queued, eff.segmentCount))
+                }
+                is VideoSplitterEffect.ShowLocalizedMessage -> {
+                    val resId = when (eff.key) {
+                        SplitterMessageKey.PICK_VIDEO_TO_PLAY -> R.string.splitter_msg_pick_to_play
+                        SplitterMessageKey.SCRUB_TO_CUT -> R.string.splitter_msg_scrub_to_cut
+                        SplitterMessageKey.PRESET_APPLIED -> R.string.splitter_msg_preset_applied
+                        SplitterMessageKey.PICK_VIDEO_BEFORE_EXPORT -> R.string.splitter_msg_pick_before_export
+                        SplitterMessageKey.NO_SEGMENTS_SELECTED -> R.string.splitter_msg_no_segments_selected
+                    }
+                    snackbarHostState.showSnackbar(resources.getString(resId))
                 }
                 is VideoSplitterEffect.ShowMessage -> snackbarHostState.showSnackbar(eff.text)
             }
@@ -152,20 +162,19 @@ internal fun ExportQueueBackgroundObserver(
             }
             val active = runningJob ?: queueState.jobs.firstOrNull { it.status == ExportJobStatus.QUEUED }
             if (active != null) {
-                MediaExportForegroundService.updateProgress(
-                    context = context,
-                    fileName = active.fileName,
-                    progressPercent = active.progressPercent,
-                    activeCount = pendingCount
-                )
+                val wasAlreadyActive = ExportJobProgressHub.snapshot.value != null
+                if (wasAlreadyActive) {
+                    ExportJobProgressHub.publish(active.fileName, active.progressPercent, pendingCount)
+                } else {
+                    MediaExportForegroundService.updateProgress(
+                        context = context,
+                        fileName = active.fileName,
+                        progressPercent = active.progressPercent,
+                        activeCount = pendingCount
+                    )
+                }
             }
         } else {
-            MediaExportForegroundService.stop(context)
-        }
-    }
-
-    DisposableEffect(context) {
-        onDispose {
             MediaExportForegroundService.stop(context)
         }
     }

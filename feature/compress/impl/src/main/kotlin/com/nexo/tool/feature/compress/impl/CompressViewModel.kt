@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nexo.tool.core.common.DispatcherProvider
 import com.nexo.tool.core.mediaandroid.MediaPipelineRepository
+import com.nexo.tool.core.mediaandroid.RealVideoCompressor
 import com.nexo.tool.core.model.CompressPreset
 import com.nexo.tool.core.model.CoverRef
 import com.nexo.tool.core.model.CoverSourceKind
@@ -26,7 +27,9 @@ class CompressViewModel(
     private val onJobQueued: (ExportJob) -> Unit
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(CompressUiState())
+    private val _uiState = MutableStateFlow(
+        CompressUiState(isHevcSupported = RealVideoCompressor.isHevcEncoderAvailable())
+    )
     val uiState: StateFlow<CompressUiState> = _uiState.asStateFlow()
 
     private val _effects = Channel<CompressEffect>(Channel.BUFFERED)
@@ -57,6 +60,9 @@ class CompressViewModel(
             }
             is CompressUiEvent.SelectTargetFps -> _uiState.update {
                 it.copy(targetFps = if (event.fps in listOf(0, 30, 60)) event.fps else 0)
+            }
+            is CompressUiEvent.ToggleHevc -> _uiState.update {
+                it.copy(useHevc = it.isHevcSupported && event.enabled)
             }
             is CompressUiEvent.ToggleKeepAudio -> _uiState.update { it.copy(keepAudio = event.keepAudio) }
             is CompressUiEvent.UpdateOutputName -> _uiState.update { it.copy(outputBaseName = event.name) }
@@ -121,6 +127,7 @@ class CompressViewModel(
                 keepAudio = state.keepAudio,
                 outputBaseName = state.outputBaseName,
                 targetFps = state.targetFps,
+                useHevc = state.isHevcSupported && state.useHevc,
                 cover = state.cover
             )
             val job = mediaRepository.buildCompressJob(plan)

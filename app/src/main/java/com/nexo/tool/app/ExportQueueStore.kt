@@ -1,0 +1,98 @@
+package com.nexo.tool.app
+
+import android.content.Context
+import com.nexo.tool.core.model.CoverRef
+import com.nexo.tool.core.model.CoverSourceKind
+import com.nexo.tool.core.model.ExportJob
+import com.nexo.tool.core.model.ExportJobStatus
+import com.nexo.tool.core.model.ExportMediaType
+import com.nexo.tool.core.model.VideoCoverEmbedMode
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Lightweight SharedPreferences snapshot store for ExportQueue jobs so simple video-split
+ * and completed job records survive app process restarts.
+ */
+internal class ExportQueueStore(context: Context) {
+
+    private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    fun save(jobs: List<ExportJob>) {
+        val trimmed = jobs.take(MAX_PERSISTED_JOBS)
+        val array = JSONArray()
+        trimmed.forEach { job ->
+            array.put(
+                JSONObject().apply {
+                    put("id", job.id)
+                    put("fileName", job.fileName)
+                    put("mediaType", job.mediaType.name)
+                    put("status", job.status.name)
+                    put("progressPercent", job.progressPercent)
+                    put("coverUri", job.cover.uriString.orEmpty())
+                    put("coverCustom", job.cover.isCustomCover)
+                    put("sourceUri", job.sourceUriString.orEmpty())
+                    put("exportStartMs", job.exportStartMs)
+                    put("exportEndMs", job.exportEndMs)
+                    put("outputPath", job.outputPath.orEmpty())
+                    put("errorMessage", job.errorMessage.orEmpty())
+                    put("frameAccurate", job.frameAccurate)
+                    put("embedMode", job.videoCoverEmbedMode.storageKey)
+                }
+            )
+        }
+        prefs.edit().putString(KEY_QUEUE_JSON, array.toString()).apply()
+    }
+
+    fun restore(): List<ExportJob> {
+        val raw = prefs.getString(KEY_QUEUE_JSON, null) ?: return emptyList()
+        return runCatching {
+            val array = JSONArray(raw)
+            buildList {
+                for (i in 0 until array.length()) {
+                    val obj = array.optJSONObject(i) ?: continue
+                    val mediaType = runCatching {
+                        ExportMediaType.valueOf(obj.getString("mediaType"))
+                    }.getOrNull() ?: continue
+                    val status = runCatching {
+                        ExportJobStatus.valueOf(obj.getString("status"))
+                    }.getOrDefault(ExportJobStatus.FAILED)
+                    // Only restore video-part jobs as re-runnable and any completed/failed/cancelled records
+                    val isReRunnable = mediaType == ExportMediaType.VIDEO_PART &&
+                        (status == ExportJobStatus.QUEUED || status == ExportJobStatus.RUNNING)
+                    val isTerminal = status == ExportJobStatus.COMPLETED ||
+                        status == ExportJobStatus.FAILED ||
+                        status == ExportJobStatus.CANCELLED
+                    if (!isReRunnable && !isTerminal) continue
+
+                    val coverUri = obj.optString("coverUri").takeIf { it.isNotBlank() }
+                    add(
+                        ExportJob(
+                            id = obj.getString("id"),
+                            fileName = obj.getString("fileName"),
+                            mediaType = mediaType,
+                            status = if (status == ExportJobStatus.RUNNING) ExportJobStatus.QUEUED else status,
+                            progressPercent = if (status == ExportJobStatus.RUNNING) 0 else obj.optInt("progressPercent", 0),
+                            cover = if (coverUri != null) {
+                                CoverRef(CoverSourceKind.URI, coverUri, obj.optBoolean("coverCustom", false))
+                            } else CoverRef(),
+                            sourceUriString = obj.optString("sourceUri").takeIf { it.isNotBlank() },
+                            exportStartMs = obj.optLong("exportStartMs", 0L),
+                            exportEndMs = obj.optLong("exportEndMs", 0L),
+                            outputPath = obj.optString("outputPath").takeIf { it.isNotBlank() },
+                            errorMessage = obj.optString("errorMessage").takeIf { it.isNotBlank() },
+                            frameAccurate = obj.optBoolean("frameAccurate", false),
+                            videoCoverEmbedMode = VideoCoverEmbedMode.fromStorageKey(obj.optString("embedMode"))
+                        )
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private companion object {
+        const val PREFS_NAME = "nexocut_export_queue"
+        const val KEY_QUEUE_JSON = "queue_jobs_json"
+        const val MAX_PERSISTED_JOBS = 60
+    }
+}

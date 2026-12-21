@@ -6,6 +6,7 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Build
 import android.provider.OpenableColumns
 import com.nexo.tool.core.model.MediaSourceInfo
 import java.io.File
@@ -94,50 +95,99 @@ object RealMediaInspector {
             }
         }.getOrNull()
 
+    data class FrameRequest(
+        val key: Int,
+        val timeUs: Long,
+        val fileName: String
+    )
+
     fun extractVideoFrameToCache(
         context: Context,
         uriString: String,
         timeUs: Long,
         fileName: String
     ): String? = runCatching {
-        val uri = Uri.parse(uriString)
-        val retriever = MediaMetadataRetriever()
+        val retriever = openRetriever(context, uriString)
         try {
-            if (uri.scheme == "file" && !uri.path.isNullOrBlank()) {
-                retriever.setDataSource(uri.path)
-            } else if (uri.scheme == null && uriString.startsWith("/")) {
-                retriever.setDataSource(uriString)
-            } else {
-                retriever.setDataSource(context, uri)
-            }
-            val rawBitmap = retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                ?: retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_NEXT_SYNC)
-                ?: retriever.getFrameAtTime(-1L)
-                ?: return@runCatching null
-            val maxSide = maxOf(rawBitmap.width, rawBitmap.height)
-            val thumb = if (maxSide > 480) {
-                val ratio = 480f / maxSide.toFloat()
-                android.graphics.Bitmap.createScaledBitmap(
-                    rawBitmap,
-                    (rawBitmap.width * ratio).toInt().coerceAtLeast(1),
-                    (rawBitmap.height * ratio).toInt().coerceAtLeast(1),
-                    true
-                )
-            } else {
-                rawBitmap
-            }
-            val dir = File(context.cacheDir, "nexocut_thumbs").apply { mkdirs() }
-            val outFile = File(dir, fileName)
-            outFile.outputStream().use { out ->
-                thumb.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, out)
-            }
-            if (thumb !== rawBitmap) thumb.recycle()
-            rawBitmap.recycle()
-            Uri.fromFile(outFile).toString()
+            decodeScaledFrameToCache(context, retriever, timeUs, fileName)
         } finally {
             runCatching { retriever.release() }
         }
     }.getOrNull()
+
+    fun extractVideoFramesBatch(
+        context: Context,
+        uriString: String,
+        requests: List<FrameRequest>,
+        checkCancelled: () -> Unit = {},
+        onFrameReady: (Int, String) -> Unit
+    ) {
+        if (requests.isEmpty()) return
+        val retriever = runCatching { openRetriever(context, uriString) }.getOrNull() ?: return
+        try {
+            for (req in requests) {
+                checkCancelled()
+                val uri = runCatching {
+                    decodeScaledFrameToCache(context, retriever, req.timeUs, req.fileName)
+                }.getOrNull()
+                if (uri != null) {
+                    onFrameReady(req.key, uri)
+                }
+            }
+        } finally {
+            runCatching { retriever.release() }
+        }
+    }
+
+    private fun openRetriever(context: Context, uriString: String): MediaMetadataRetriever {
+        val uri = Uri.parse(uriString)
+        return MediaMetadataRetriever().apply {
+            when {
+                uri.scheme == "file" && !uri.path.isNullOrBlank() -> setDataSource(uri.path)
+                uri.scheme == null && uriString.startsWith("/") -> setDataSource(uriString)
+                else -> setDataSource(context, uri)
+            }
+        }
+    }
+
+    private fun decodeScaledFrameToCache(
+        context: Context,
+        retriever: MediaMetadataRetriever,
+        timeUs: Long,
+        fileName: String
+    ): String? {
+        val rawBitmap = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            retriever.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 480, 480)
+                ?: retriever.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_NEXT_SYNC, 480, 480)
+                ?: retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                ?: retriever.getFrameAtTime(-1L)
+        } else {
+            retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                ?: retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_NEXT_SYNC)
+                ?: retriever.getFrameAtTime(-1L)
+        } ?: return null
+
+        val maxSide = maxOf(rawBitmap.width, rawBitmap.height)
+        val thumb = if (maxSide > 480) {
+            val ratio = 480f / maxSide.toFloat()
+            android.graphics.Bitmap.createScaledBitmap(
+                rawBitmap,
+                (rawBitmap.width * ratio).toInt().coerceAtLeast(1),
+                (rawBitmap.height * ratio).toInt().coerceAtLeast(1),
+                true
+            )
+        } else {
+            rawBitmap
+        }
+        val dir = File(context.cacheDir, "nexocut_thumbs").apply { mkdirs() }
+        val outFile = File(dir, fileName)
+        outFile.outputStream().use { out ->
+            thumb.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, out)
+        }
+        if (thumb !== rawBitmap) thumb.recycle()
+        rawBitmap.recycle()
+        return Uri.fromFile(outFile).toString()
+    }
 
     fun cachePickedCoverImage(
         context: Context,

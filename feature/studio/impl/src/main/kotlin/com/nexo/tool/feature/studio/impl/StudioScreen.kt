@@ -321,7 +321,8 @@ fun StudioScreen(
                 items(filteredRecent, key = { it.id }) { project ->
                     RecentProjectRow(
                         project = project,
-                        onClick = { onEvent(StudioUiEvent.OpenRecentProject(project)) }
+                        onClick = { onEvent(StudioUiEvent.OpenRecentProject(project)) },
+                        onDelete = { onEvent(StudioUiEvent.DeleteRecentProject(project.id)) }
                     )
                 }
             }

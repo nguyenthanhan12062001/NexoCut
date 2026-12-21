@@ -12,13 +12,9 @@
 #   public *;
 #}
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
-
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Preserve line numbers for readable release crash stack traces while hiding original filenames.
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
 
 # Preserve JNI bridge class and native method names for libnexotool_engine.so
 -keepclasseswithmembernames,includedescriptorclasses class com.nexo.tool.core.nativeengine.JniNativeBridge {

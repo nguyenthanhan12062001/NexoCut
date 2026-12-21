@@ -185,6 +185,7 @@ data class VideoCompressPlan(
     val keepAudio: Boolean,
     val outputBaseName: String,
     val targetFps: Int = 0,
+    val useHevc: Boolean = false,
     val cover: CoverRef = CoverRef()
 )
 

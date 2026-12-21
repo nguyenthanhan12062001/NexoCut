@@ -15,13 +15,16 @@ import com.nexo.tool.core.model.VideoCompressPlan
 import com.nexo.tool.core.model.VideoCoverEmbedMode
 import com.nexo.tool.core.model.VideoSegment
 import com.nexo.tool.core.nativeengine.NexoCoreEngine
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.coroutineContext
 
 /**
  * Android media processing boundary using ContentResolver, MediaMetadataRetriever,
@@ -31,7 +34,19 @@ interface MediaPipelineRepository {
     suspend fun inspectMedia(uriString: String): Result<MediaSourceInfo>
     suspend fun extractEmbeddedCover(uriString: String, cacheKey: String): String?
     suspend fun extractVideoFrame(uriString: String, timeUs: Long, fileName: String): String?
+    suspend fun extractVideoFramesBatch(
+        uriString: String,
+        requests: List<Triple<Int, Long, String>>,
+        onFrameReady: (Int, String) -> Unit
+    ) {
+        for ((key, timeUs, fileName) in requests) {
+            coroutineContext.ensureActive()
+            val uri = extractVideoFrame(uriString, timeUs, fileName)
+            if (uri != null) onFrameReady(key, uri)
+        }
+    }
     suspend fun cachePickedCoverImage(uriString: String, cacheKey: String): String? = null
+    suspend fun cleanupCaches(): Int = 0
     suspend fun loadWaveformPeaks(
         sourceFileName: String,
         buckets: Int = 58,
@@ -77,10 +92,32 @@ class DefaultMediaPipelineRepository(
             RealMediaInspector.extractVideoFrameToCache(ctx, uriString, timeUs, fileName)
         }
 
+    override suspend fun extractVideoFramesBatch(
+        uriString: String,
+        requests: List<Triple<Int, Long, String>>,
+        onFrameReady: (Int, String) -> Unit
+    ) = withContext(dispatchers.io) {
+        val ctx = appContext ?: return@withContext
+        val mapped = requests.map { (k, t, name) -> RealMediaInspector.FrameRequest(k, t, name) }
+        RealMediaInspector.extractVideoFramesBatch(
+            context = ctx,
+            uriString = uriString,
+            requests = mapped,
+            checkCancelled = { coroutineContext.ensureActive() },
+            onFrameReady = onFrameReady
+        )
+    }
+
     override suspend fun cachePickedCoverImage(uriString: String, cacheKey: String): String? =
         withContext(dispatchers.io) {
             val ctx = appContext ?: return@withContext null
             RealMediaInspector.cachePickedCoverImage(ctx, uriString, cacheKey)
+        }
+
+    override suspend fun cleanupCaches(): Int =
+        withContext(dispatchers.io) {
+            val ctx = appContext ?: return@withContext 0
+            MediaIoHelpers.cleanupStaleCacheDirs(ctx.cacheDir)
         }
 
     override suspend fun loadWaveformPeaks(
@@ -201,65 +238,97 @@ class DefaultMediaPipelineRepository(
 
         return callbackFlow {
             trySend(job.copy(status = ExportJobStatus.RUNNING, progressPercent = 5, errorMessage = null))
-            val workJob = launch(dispatchers.io) {
+            val workJob = launch(MediaIoHelpers.exportDispatcher) {
+                val checkCancelled = { coroutineContext.ensureActive() }
                 val customTreeUri = outputTreeUriProvider()
-                val result = when (job.mediaType) {
-                    ExportMediaType.VIDEO_PART -> RealMediaExporter.exportVideoSegment(ctx, coreEngine, job, customTreeUri) { pct ->
-                        trySend(job.copy(status = ExportJobStatus.RUNNING, progressPercent = pct))
-                    }
-                    ExportMediaType.AUDIO_TRACK -> {
-                        val plan = job.audioTrimPlan
-                        if (plan == null) {
-                            Result.failure(IllegalStateException("Missing audio trim plan"))
-                        } else {
-                            RealMediaExporter.exportAudioTrack(ctx, coreEngine, job, plan, customTreeUri) { pct ->
-                                trySend(job.copy(status = ExportJobStatus.RUNNING, progressPercent = pct))
+                try {
+                    val result = when (job.mediaType) {
+                        ExportMediaType.VIDEO_PART -> RealMediaExporter.exportVideoSegment(
+                            context = ctx,
+                            coreEngine = coreEngine,
+                            job = job,
+                            customOutputTreeUri = customTreeUri,
+                            checkCancelled = checkCancelled
+                        ) { pct ->
+                            trySend(job.copy(status = ExportJobStatus.RUNNING, progressPercent = pct))
+                        }
+                        ExportMediaType.AUDIO_TRACK -> {
+                            val plan = job.audioTrimPlan
+                            if (plan == null) {
+                                Result.failure(IllegalStateException("Missing audio trim plan"))
+                            } else {
+                                RealMediaExporter.exportAudioTrack(
+                                    context = ctx,
+                                    coreEngine = coreEngine,
+                                    job = job,
+                                    plan = plan,
+                                    customOutputTreeUri = customTreeUri,
+                                    checkCancelled = checkCancelled
+                                ) { pct ->
+                                    trySend(job.copy(status = ExportJobStatus.RUNNING, progressPercent = pct))
+                                }
+                            }
+                        }
+                        ExportMediaType.MERGE_MEDIA -> {
+                            val plan = job.mergePlan
+                            if (plan == null) {
+                                Result.failure(IllegalStateException("Missing merge plan"))
+                            } else {
+                                RealMediaMerger.mergeMedia(
+                                    context = ctx,
+                                    job = job,
+                                    plan = plan,
+                                    customOutputTreeUri = customTreeUri,
+                                    checkCancelled = checkCancelled
+                                ) { pct ->
+                                    trySend(job.copy(status = ExportJobStatus.RUNNING, progressPercent = pct))
+                                }
+                            }
+                        }
+                        ExportMediaType.COMPRESS_VIDEO -> {
+                            val plan = job.compressPlan
+                            if (plan == null) {
+                                Result.failure(IllegalStateException("Missing video compress plan"))
+                            } else {
+                                RealVideoCompressor.compressVideo(
+                                    context = ctx,
+                                    job = job,
+                                    plan = plan,
+                                    customOutputTreeUri = customTreeUri,
+                                    checkCancelled = checkCancelled
+                                ) { pct ->
+                                    trySend(job.copy(status = ExportJobStatus.RUNNING, progressPercent = pct))
+                                }
                             }
                         }
                     }
-                    ExportMediaType.MERGE_MEDIA -> {
-                        val plan = job.mergePlan
-                        if (plan == null) {
-                            Result.failure(IllegalStateException("Missing merge plan"))
-                        } else {
-                            RealMediaMerger.mergeMedia(ctx, job, plan, customTreeUri) { pct ->
-                                trySend(job.copy(status = ExportJobStatus.RUNNING, progressPercent = pct))
-                            }
+                    result.fold(
+                        onSuccess = { exported ->
+                            trySend(
+                                job.copy(
+                                    status = ExportJobStatus.COMPLETED,
+                                    progressPercent = 100,
+                                    fileName = exported.displayName,
+                                    outputPath = exported.location,
+                                    errorMessage = null
+                                )
+                            )
+                        },
+                        onFailure = { err ->
+                            if (err is CancellationException) throw err
+                            trySend(
+                                job.copy(
+                                    status = ExportJobStatus.FAILED,
+                                    errorMessage = err.message ?: "Export failed"
+                                )
+                            )
                         }
-                    }
-                    ExportMediaType.COMPRESS_VIDEO -> {
-                        val plan = job.compressPlan
-                        if (plan == null) {
-                            Result.failure(IllegalStateException("Missing video compress plan"))
-                        } else {
-                            RealVideoCompressor.compressVideo(ctx, job, plan, customTreeUri) { pct ->
-                                trySend(job.copy(status = ExportJobStatus.RUNNING, progressPercent = pct))
-                            }
-                        }
-                    }
+                    )
+                    close()
+                } catch (ce: CancellationException) {
+                    close()
+                    throw ce
                 }
-                result.fold(
-                    onSuccess = { exported ->
-                        trySend(
-                            job.copy(
-                                status = ExportJobStatus.COMPLETED,
-                                progressPercent = 100,
-                                fileName = exported.displayName,
-                                outputPath = exported.location,
-                                errorMessage = null
-                            )
-                        )
-                    },
-                    onFailure = { err ->
-                        trySend(
-                            job.copy(
-                                status = ExportJobStatus.FAILED,
-                                errorMessage = err.message ?: "Export failed"
-                            )
-                        )
-                    }
-                )
-                close()
             }
             awaitClose { workJob.cancel() }
         }.flowOn(dispatchers.io)

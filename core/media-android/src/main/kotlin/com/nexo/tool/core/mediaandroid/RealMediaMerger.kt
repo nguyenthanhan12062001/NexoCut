@@ -9,17 +9,16 @@ import android.net.Uri
 import com.nexo.tool.core.model.ExportJob
 import com.nexo.tool.core.model.MergeMediaKind
 import com.nexo.tool.core.model.MergePlan
+import java.io.BufferedInputStream
 import java.io.File
-import java.nio.ByteBuffer
 
 /**
- * On-device lossless stream concatenation for multiple Video or Audio files.
- * Uses Android MediaExtractor + MediaMuxer for MP4/M4A containers and direct frame concatenation
- * (stripping ID3v2 headers) when all audio inputs are MP3.
+ * On-device stream concatenation for multiple Video or Audio files.
+ * Streams MP3 files in fixed chunks (zero readBytes), uses dynamic buffers, .tmp atomic commits,
+ * unique filenames, free-space validation, strict muxer stop, and cooperative cancellation.
  */
 object RealMediaMerger {
 
-    private const val COPY_BUFFER_BYTES = 1024 * 1024 // 1 MB
     private const val DEFAULT_GAP_US = 33_333L
 
     fun mergeMedia(
@@ -27,8 +26,10 @@ object RealMediaMerger {
         job: ExportJob,
         plan: MergePlan,
         customOutputTreeUri: String? = null,
+        checkCancelled: () -> Unit = {},
         onProgress: (Int) -> Unit
-    ): Result<ExportedMediaFile> = runCatching {
+    ): Result<ExportedMediaFile> = MediaIoHelpers.runCancellableCatching {
+        checkCancelled()
         require(plan.items.size >= 2) { "Select at least 2 files to merge" }
         val isAudio = plan.mediaKind == MergeMediaKind.AUDIO
         val useSaf = !customOutputTreeUri.isNullOrBlank()
@@ -45,50 +46,72 @@ object RealMediaMerger {
             mime.contains("mpeg") || item.displayName.lowercase().endsWith(".mp3")
         }
 
-        val (workingFile, mimeType) = if (allMp3) {
-            val outFile = File(targetDir, "$stem.mp3")
-            mergeMp3Files(context, plan, outFile, onProgress) to "audio/mpeg"
-        } else if (isAudio) {
-            val outFile = File(targetDir, "$stem.m4a")
-            mergeWithMuxer(context, plan, includeVideo = false, outFile = outFile, onProgress = onProgress) to "audio/mp4"
-        } else {
-            val outFile = File(targetDir, "$stem.mp4")
-            if (SmartMediaMergeTranscoder.requiresNormalization(context, plan)) {
-                SmartMediaMergeTranscoder.mergeNormalizedVideo(context, plan, outFile, onProgress) to "video/mp4"
-            } else {
-                mergeWithMuxer(context, plan, includeVideo = true, outFile = outFile, onProgress = onProgress) to "video/mp4"
-            }
+        val (outName, mimeType) = when {
+            allMp3 -> "$stem.mp3" to "audio/mpeg"
+            isAudio -> "$stem.m4a" to "audio/mp4"
+            else -> "$stem.mp4" to "video/mp4"
         }
+        val desiredFinal = if (useSaf) File(targetDir, outName)
+        else MediaIoHelpers.resolveUniqueOutputFile(targetDir, outName)
+        val tempFile = MediaIoHelpers.createTempWorkingFile(desiredFinal)
 
-        val exported = if (useSaf) {
-            onProgress(94)
-            val treeUri = Uri.parse(customOutputTreeUri)
-            val docUri = RealMediaExporter.copyFileToSafTree(context, workingFile, treeUri, mimeType, workingFile.name)
-            workingFile.delete()
-            ExportedMediaFile(location = docUri.toString(), displayName = workingFile.name)
-        } else {
-            ExportedMediaFile(location = workingFile.absolutePath, displayName = workingFile.name)
+        try {
+            when {
+                allMp3 -> mergeMp3FilesStreaming(context, plan, tempFile, checkCancelled, onProgress)
+                isAudio -> mergeWithMuxer(context, plan, includeVideo = false, tempFile, checkCancelled, onProgress)
+                SmartMediaMergeTranscoder.requiresNormalization(context, plan) ->
+                    SmartMediaMergeTranscoder.mergeNormalizedVideo(context, plan, tempFile, checkCancelled, onProgress)
+                else -> mergeWithMuxer(context, plan, includeVideo = true, tempFile, checkCancelled, onProgress)
+            }
+
+            checkCancelled()
+            val exported = if (useSaf) {
+                onProgress(94)
+                val treeUri = Uri.parse(customOutputTreeUri)
+                val docUri = RealMediaExporter.copyFileToSafTree(
+                    context, tempFile, treeUri, mimeType, desiredFinal.name, checkCancelled
+                )
+                tempFile.delete()
+                ExportedMediaFile(location = docUri.toString(), displayName = desiredFinal.name)
+            } else {
+                val committed = MediaIoHelpers.commitTempFile(tempFile, desiredFinal)
+                ExportedMediaFile(location = committed.absolutePath, displayName = committed.name)
+            }
+            onProgress(100)
+            exported
+        } catch (t: Throwable) {
+            tempFile.delete()
+            throw t
         }
-        onProgress(100)
-        exported
     }
 
-    private fun mergeMp3Files(
+    private fun mergeMp3FilesStreaming(
         context: Context,
         plan: MergePlan,
         outFile: File,
+        checkCancelled: () -> Unit,
         onProgress: (Int) -> Unit
     ): File {
         if (outFile.exists()) outFile.delete()
         val total = plan.items.size
         outFile.outputStream().use { out ->
             plan.items.forEachIndexed { idx, item ->
+                checkCancelled()
                 val uri = Uri.parse(item.uriString)
-                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                val rawStream = context.contentResolver.openInputStream(uri)
                     ?: error("Cannot read '${item.displayName}'")
-                val offset = RealMediaExporter.findId3v2EndOffset(bytes)
-                val length = (bytes.size - offset).coerceAtLeast(0)
-                if (length > 0) out.write(bytes, offset, length)
+                rawStream.use { raw ->
+                    BufferedInputStream(raw).use { buffered ->
+                        MediaIoHelpers.skipId3v2Header(buffered)
+                        MediaIoHelpers.copyStreamRangeChunked(
+                            input = buffered,
+                            output = out,
+                            bytesToSkip = 0L,
+                            bytesToCopy = -1L,
+                            checkCancelled = checkCancelled
+                        )
+                    }
+                }
                 onProgress((((idx + 1) * 88) / total).coerceIn(5, 90))
             }
         }
@@ -100,13 +123,14 @@ object RealMediaMerger {
         plan: MergePlan,
         includeVideo: Boolean,
         outFile: File,
+        checkCancelled: () -> Unit,
         onProgress: (Int) -> Unit
     ): File {
         if (outFile.exists()) outFile.delete()
-        val buffer = ByteBuffer.allocate(COPY_BUFFER_BYTES)
         val info = MediaCodec.BufferInfo()
-
         var muxer: MediaMuxer? = null
+        var muxerStarted = false
+        var completedOk = false
         var muxVideoTrack = -1
         var muxAudioTrack = -1
         var expectedVideoMime: String? = null
@@ -116,6 +140,7 @@ object RealMediaMerger {
         try {
             val totalItems = plan.items.size
             plan.items.forEachIndexed { itemIdx, item ->
+                checkCancelled()
                 val uri = Uri.parse(item.uriString)
                 val extractor = MediaExtractor()
                 try {
@@ -123,12 +148,8 @@ object RealMediaMerger {
                     val srcVideoIdx = if (includeVideo) findTrack(extractor, "video/") else -1
                     val srcAudioIdx = findTrack(extractor, "audio/")
 
-                    if (includeVideo && srcVideoIdx < 0) {
-                        error("'${item.displayName}' has no video track")
-                    }
-                    if (!includeVideo && srcAudioIdx < 0) {
-                        error("'${item.displayName}' has no audio track")
-                    }
+                    if (includeVideo && srcVideoIdx < 0) error("'${item.displayName}' has no video track")
+                    if (!includeVideo && srcAudioIdx < 0) error("'${item.displayName}' has no audio track")
 
                     if (muxer == null) {
                         val createdMuxer = MediaMuxer(outFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
@@ -148,11 +169,12 @@ object RealMediaMerger {
                         }
                         require(muxVideoTrack >= 0 || muxAudioTrack >= 0) { "No supported tracks found" }
                         createdMuxer.start()
+                        muxerStarted = true
                     } else {
                         if (muxVideoTrack >= 0 && srcVideoIdx >= 0) {
                             val vMime = extractor.getTrackFormat(srcVideoIdx).getString(MediaFormat.KEY_MIME)
                             require(vMime == expectedVideoMime) {
-                                "Video codec mismatch in '${item.displayName}' ($vMime vs $expectedVideoMime). Use clips with matching codec/resolution."
+                                "Video codec mismatch in '${item.displayName}' ($vMime vs $expectedVideoMime)."
                             }
                         }
                         if (muxAudioTrack >= 0 && srcAudioIdx >= 0) {
@@ -166,15 +188,16 @@ object RealMediaMerger {
                     if (srcVideoIdx >= 0 && muxVideoTrack >= 0) extractor.selectTrack(srcVideoIdx)
                     if (srcAudioIdx >= 0 && muxAudioTrack >= 0) extractor.selectTrack(srcAudioIdx)
 
+                    val buffer = MediaIoHelpers.allocateCopyBuffer(extractor)
                     var firstPtsUs = Long.MIN_VALUE
                     var maxRelPtsUs = 0L
 
                     while (true) {
+                        checkCancelled()
                         info.offset = 0
                         val sampleSize = extractor.readSampleData(buffer, 0)
                         if (sampleSize < 0) break
-                        val srcTrack = extractor.sampleTrackIndex
-                        val dstTrack = when (srcTrack) {
+                        val dstTrack = when (extractor.sampleTrackIndex) {
                             srcVideoIdx -> muxVideoTrack
                             srcAudioIdx -> muxAudioTrack
                             else -> -1
@@ -197,9 +220,12 @@ object RealMediaMerger {
                     runCatching { extractor.release() }
                 }
             }
+            MediaIoHelpers.safeStopMuxerOrThrow(muxer, muxerStarted)
+            muxerStarted = false
+            completedOk = true
             return outFile
         } finally {
-            runCatching { muxer?.stop() }
+            if (!completedOk && muxerStarted) runCatching { muxer?.stop() }
             runCatching { muxer?.release() }
         }
     }

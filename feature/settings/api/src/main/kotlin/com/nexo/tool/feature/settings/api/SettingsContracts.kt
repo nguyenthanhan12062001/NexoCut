@@ -48,15 +48,37 @@ interface SettingsRepository {
     fun saveVideoCoverEmbedMode(mode: VideoCoverEmbedMode) {}
 }
 
+data class AppStorageSummary(
+    val legacyExportBytes: Long = 0L,
+    val legacyExportCount: Int = 0,
+    val cacheBytes: Long = 0L,
+    val cacheFileCount: Int = 0
+)
+
+enum class StorageCleanAction {
+    MOVED_LEGACY_EXPORTS,
+    DELETED_LEGACY_EXPORTS,
+    CLEARED_CACHE
+}
+
+interface StorageCleanupGateway {
+    suspend fun inspectStorage(): AppStorageSummary = AppStorageSummary()
+    suspend fun moveLegacyExportsOut(): Int = 0
+    suspend fun deleteLegacyExports(): Int = 0
+    suspend fun clearAppCache(): Int = 0
+}
+
 data class SettingsUiState(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val selectedLanguage: AppLanguage = AppLanguage.SYSTEM,
     val outputFolderUri: String? = null,
     val outputFolderLabel: String? = null,
     val videoCoverEmbedMode: VideoCoverEmbedMode = VideoCoverEmbedMode.MP4_METADATA_ATOM,
-    val appVersionLabel: String = "v1.8.0",
+    val appVersionLabel: String = "v1.9.0",
     val coreBackendName: String = "Reference",
-    val authorName: String = APP_AUTHOR_NAME
+    val authorName: String = APP_AUTHOR_NAME,
+    val storageSummary: AppStorageSummary = AppStorageSummary(),
+    val isStorageBusy: Boolean = false
 ) {
     val isNativeCppActive: Boolean get() = coreBackendName == "cpp17-jni"
 }
@@ -67,6 +89,10 @@ sealed interface SettingsUiEvent {
     data class SelectOutputFolder(val uriString: String, val displayLabel: String) : SettingsUiEvent
     data object ResetOutputFolder : SettingsUiEvent
     data class SelectVideoCoverEmbedMode(val mode: VideoCoverEmbedMode) : SettingsUiEvent
+    data object RefreshStorageSummary : SettingsUiEvent
+    data object MoveLegacyExportsOut : SettingsUiEvent
+    data object DeleteLegacyExports : SettingsUiEvent
+    data object ClearAppCache : SettingsUiEvent
 }
 
 sealed interface SettingsEffect {
@@ -74,4 +100,5 @@ sealed interface SettingsEffect {
     data class ThemeUpdated(val mode: ThemeMode) : SettingsEffect
     data class OutputFolderUpdated(val isCustom: Boolean, val displayLabel: String?) : SettingsEffect
     data class VideoCoverEmbedModeUpdated(val mode: VideoCoverEmbedMode) : SettingsEffect
+    data class StorageCleaned(val action: StorageCleanAction, val count: Int) : SettingsEffect
 }

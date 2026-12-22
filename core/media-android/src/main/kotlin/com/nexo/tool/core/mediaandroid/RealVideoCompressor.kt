@@ -48,36 +48,27 @@ object RealVideoCompressor {
     ): Result<ExportedMediaFile> = MediaIoHelpers.runCancellableCatching {
         checkCancelled()
         val sourceUri = Uri.parse(plan.sourceUriString)
-        val directCustomDir = MediaIoHelpers.resolveDirectDirectoryFromTreeUri(customOutputTreeUri)
-        val useSaf = directCustomDir == null && !customOutputTreeUri.isNullOrBlank()
-        val targetDir = when {
-            directCustomDir != null -> directCustomDir
-            useSaf -> File(context.cacheDir, "saf_export").apply { mkdirs() }
-            else -> RealMediaExporter.resolveOutputDirectory(context, isAudio = false)
-        }
-
         val stem = plan.outputBaseName.trim().ifBlank { "compressed_video" }
             .replace(Regex("[^A-Za-z0-9._-]"), "_")
-        val desiredFinal = if (useSaf) File(targetDir, "$stem.mp4")
-        else MediaIoHelpers.resolveUniqueOutputFile(targetDir, "$stem.mp4")
-        val tempFile = MediaIoHelpers.createTempWorkingFile(desiredFinal)
+        val exportTarget = AppStorageManager.prepareExportTarget(
+            context = context,
+            desiredName = "$stem.mp4",
+            isAudio = false,
+            customOutputTreeUri = customOutputTreeUri
+        )
+        val tempFile = exportTarget.tempFile
 
         try {
             transcodeVideoAndCopyAudio(context, sourceUri, plan, tempFile, checkCancelled, onProgress)
             checkCancelled()
-            val exported = if (useSaf) {
-                onProgress(95)
-                val treeUri = Uri.parse(customOutputTreeUri)
-                val docUri = RealMediaExporter.copyFileToSafTree(
-                    context, tempFile, treeUri, "video/mp4", desiredFinal.name, checkCancelled
-                )
-                tempFile.delete()
-                ExportedMediaFile(location = docUri.toString(), displayName = desiredFinal.name)
-            } else {
-                val committed = MediaIoHelpers.commitTempFile(tempFile, desiredFinal)
-                MediaIoHelpers.scanExportedMediaFile(context, committed, "video/mp4")
-                ExportedMediaFile(location = committed.absolutePath, displayName = committed.name)
-            }
+            if (exportTarget.useSafTree || exportTarget.usePublicMediaStore) onProgress(95)
+            val exported = AppStorageManager.finalizeExportTempFile(
+                context = context,
+                target = exportTarget,
+                mimeType = "video/mp4",
+                isAudio = false,
+                checkCancelled = checkCancelled
+            )
             onProgress(100)
             exported
         } catch (t: Throwable) {

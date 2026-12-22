@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import com.example.BuildConfig
 import com.nexo.tool.core.common.DefaultDispatcherProvider
+import com.nexo.tool.core.mediaandroid.AppStorageManager
 import com.nexo.tool.core.mediaandroid.DefaultMediaPipelineRepository
 import com.nexo.tool.core.nativeengine.JniNativeBridge
 import com.nexo.tool.feature.audiostudio.impl.AudioStudioViewModel
@@ -14,12 +15,15 @@ import com.nexo.tool.feature.exportqueue.impl.ExportQueueViewModel
 import com.nexo.tool.feature.merge.impl.MergeViewModel
 import com.nexo.tool.feature.presets.impl.AndroidPresetsRepository
 import com.nexo.tool.feature.presets.impl.PresetsViewModel
+import com.nexo.tool.feature.settings.api.AppStorageSummary
+import com.nexo.tool.feature.settings.api.StorageCleanupGateway
 import com.nexo.tool.feature.settings.impl.AndroidSettingsRepository
 import com.nexo.tool.feature.settings.impl.SettingsViewModel
 import com.nexo.tool.feature.videosplitter.impl.VideoSplitterViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
 
 /**
  * Activity-scoped ViewModel container created via ViewModelProvider.Factory so export queue,
@@ -37,10 +41,30 @@ internal class NexoAppHostViewModel(appContext: Context) : ViewModel() {
     private val _recentProjects = MutableStateFlow(recentStore.readAll())
     val recentProjects: StateFlow<List<com.nexo.tool.core.model.RecentProject>> = _recentProjects.asStateFlow()
 
+    val storageGateway = object : StorageCleanupGateway {
+        override suspend fun inspectStorage(): AppStorageSummary = withContext(dispatchers.io) {
+            val s = AppStorageManager.inspectStorage(appContext)
+            AppStorageSummary(s.legacyExportBytes, s.legacyExportCount, s.cacheBytes, s.cacheFileCount)
+        }
+
+        override suspend fun moveLegacyExportsOut(): Int = withContext(dispatchers.io) {
+            AppStorageManager.migrateLegacyExportsToPublicMedia(appContext)
+        }
+
+        override suspend fun deleteLegacyExports(): Int = withContext(dispatchers.io) {
+            AppStorageManager.clearLegacyExports(appContext)
+        }
+
+        override suspend fun clearAppCache(): Int = withContext(dispatchers.io) {
+            AppStorageManager.clearAllAppCaches(appContext.cacheDir)
+        }
+    }
+
     val settingsVm = SettingsViewModel(
         repository = settingsRepo,
         appVersionLabel = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
-        coreBackendName = coreEngine.engineBackendName
+        coreBackendName = coreEngine.engineBackendName,
+        storageGateway = storageGateway
     )
 
     val mediaRepo = DefaultMediaPipelineRepository(

@@ -208,20 +208,11 @@ object MediaIoHelpers {
         }
     }
 
-    fun cleanupStaleCacheDirs(cacheDir: File, maxAgeMs: Long = 24L * 60L * 60L * 1000L): Int {
-        val cutoff = System.currentTimeMillis() - maxAgeMs
-        var deleted = 0
-        listOf("nexocut_thumbs", "saf_export").forEach { name ->
-            val dir = File(cacheDir, name)
-            if (!dir.isDirectory) return@forEach
-            dir.listFiles()?.forEach { file ->
-                if (file.isFile && (file.lastModified() < cutoff || file.name.endsWith(".tmp"))) {
-                    if (file.delete()) deleted++
-                }
-            }
-        }
-        return deleted
-    }
+    fun cleanupStaleCacheDirs(cacheDir: File, maxAgeMs: Long = 4L * 60L * 60L * 1000L): Int =
+        AppStorageManager.cleanupCacheOnStartup(
+            cacheDir = cacheDir,
+            mediaCacheMaxAgeMs = maxAgeMs
+        )
 
     fun readId3v2SizeFromHeader(header: ByteArray, length: Int = header.size): Int {
         if (length >= 10 &&

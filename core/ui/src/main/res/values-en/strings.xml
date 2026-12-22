@@ -147,6 +147,17 @@
     <string name="settings_all_files_granted_badge">Direct write (Zero-copy POSIX • Active)</string>
     <string name="settings_all_files_missing_badge">All files access off (using SAF copy)</string>
     <string name="settings_all_files_grant_button">Enable direct write</string>
+    <string name="settings_storage_title">App Storage &amp; Data</string>
+    <string name="settings_storage_subtitle">Reclaim legacy Android/data exports and temporary media cache</string>
+    <string name="settings_storage_legacy_label">Legacy exports in app data</string>
+    <string name="settings_storage_cache_label">Cache (Thumbnails, Covers, Temp)</string>
+    <string name="settings_storage_files_count">%1$s • %2$d files</string>
+    <string name="settings_storage_move_out_cta">Move to Movies/Music</string>
+    <string name="settings_storage_delete_legacy_cta">Delete legacy files</string>
+    <string name="settings_storage_clear_cache_cta">Clear cache</string>
+    <string name="settings_storage_moved_snackbar">Moved %1$d files to Movies/Music and freed app data</string>
+    <string name="settings_storage_deleted_snackbar">Deleted %1$d legacy files from app data</string>
+    <string name="settings_storage_cache_cleared_snackbar">Cleared %1$d cache files</string>
     <string name="studio_empty_recent_title">No recent projects yet</string>
     <string name="studio_empty_recent_body">Exported videos and audio tracks appear here automatically for quick replay and reuse.</string>
     <string name="studio_empty_recent_cta">Open Split Video</string>

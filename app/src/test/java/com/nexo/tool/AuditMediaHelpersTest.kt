@@ -1,5 +1,6 @@
 package com.nexo.tool
 
+import com.nexo.tool.core.mediaandroid.AppStorageManager
 import com.nexo.tool.core.mediaandroid.LosslessMuxSanitizer
 import com.nexo.tool.core.mediaandroid.MediaIoHelpers
 import com.nexo.tool.core.mediaandroid.RealAudioDspExporter
@@ -271,5 +272,47 @@ class AuditMediaHelpersTest {
         assertEquals(1f, MediaIoHelpers.computeFadeOutBrightness(19_900_000L, startUs, endUs, 0L), 0.0001f)
         // Short clip shorter than fade window clamps effective fade to clip span
         assertEquals(0.5f, MediaIoHelpers.computeFadeOutBrightness(500_000L, 0L, 1_000_000L, 2_000_000L), 0.0001f)
+    }
+
+    @Test
+    fun `app storage manager purges temp files, stale covers and thumbs, and enforces byte cap`() {
+        val cacheRoot = tempFolder.newFolder("app_cache")
+        val thumbsDir = File(cacheRoot, "nexocut_thumbs").apply { mkdirs() }
+        val coversDir = File(cacheRoot, "nexocut_covers").apply { mkdirs() }
+        val safDir = File(cacheRoot, "saf_export").apply { mkdirs() }
+
+        val rootTmp = File(cacheRoot, ".aborted.pcm.tmp").apply { writeBytes(ByteArray(128)) }
+        val safTmp = File(safDir, ".part01.mp4.tmp").apply { writeBytes(ByteArray(128)) }
+        val staleCover = File(coversDir, "old_cover.jpg").apply {
+            writeBytes(ByteArray(64))
+            setLastModified(1_000L)
+        }
+        val oldThumb = File(thumbsDir, "thumb_1.jpg").apply {
+            writeBytes(ByteArray(600))
+            setLastModified(100_000L)
+        }
+        val newThumb = File(thumbsDir, "thumb_2.jpg").apply {
+            writeBytes(ByteArray(600))
+            setLastModified(102_000L)
+        }
+
+        val deleted = AppStorageManager.cleanupCacheOnStartup(
+            cacheDir = cacheRoot,
+            nowMs = 105_000L,
+            mediaCacheMaxAgeMs = 20_000L,
+            tempExportMaxAgeMs = 20_000L,
+            maxMediaCacheBytes = 800L
+        )
+
+        assertTrue(deleted >= 4)
+        assertFalse(rootTmp.exists())
+        assertFalse(safTmp.exists())
+        assertFalse(staleCover.exists())
+        assertFalse(oldThumb.exists())
+        assertTrue(newThumb.exists())
+
+        val wiped = AppStorageManager.clearAllAppCaches(cacheRoot)
+        assertEquals(1, wiped)
+        assertFalse(newThumb.exists())
     }
 }

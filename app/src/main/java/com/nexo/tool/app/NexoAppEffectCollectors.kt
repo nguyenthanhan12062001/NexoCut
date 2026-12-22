@@ -28,6 +28,7 @@ import com.nexo.tool.feature.merge.api.MergeEffect
 import com.nexo.tool.feature.merge.impl.MergeViewModel
 import com.nexo.tool.feature.settings.api.AppLanguage
 import com.nexo.tool.feature.settings.api.SettingsEffect
+import com.nexo.tool.feature.settings.api.StorageCleanAction
 import com.nexo.tool.feature.settings.impl.SettingsViewModel
 import com.nexo.tool.feature.studio.api.NexoDestination
 import com.nexo.tool.feature.videosplitter.api.SplitterMessageKey
@@ -128,6 +129,14 @@ internal fun NexoAppEffectCollectors(
                     snackbarHostState.showSnackbar(
                         resources.getString(R.string.settings_video_cover_saved_snackbar, modeLabel)
                     )
+                }
+                is SettingsEffect.StorageCleaned -> {
+                    val resId = when (eff.action) {
+                        StorageCleanAction.MOVED_LEGACY_EXPORTS -> R.string.settings_storage_moved_snackbar
+                        StorageCleanAction.DELETED_LEGACY_EXPORTS -> R.string.settings_storage_deleted_snackbar
+                        StorageCleanAction.CLEARED_CACHE -> R.string.settings_storage_cache_cleared_snackbar
+                    }
+                    snackbarHostState.showSnackbar(resources.getString(resId, eff.count))
                 }
             }
         }

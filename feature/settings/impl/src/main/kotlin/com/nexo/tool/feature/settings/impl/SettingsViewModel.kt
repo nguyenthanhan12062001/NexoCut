@@ -6,6 +6,8 @@ import com.nexo.tool.feature.settings.api.SettingsEffect
 import com.nexo.tool.feature.settings.api.SettingsRepository
 import com.nexo.tool.feature.settings.api.SettingsUiEvent
 import com.nexo.tool.feature.settings.api.SettingsUiState
+import com.nexo.tool.feature.settings.api.StorageCleanAction
+import com.nexo.tool.feature.settings.api.StorageCleanupGateway
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -18,7 +20,8 @@ import kotlinx.coroutines.launch
 class SettingsViewModel(
     private val repository: SettingsRepository,
     appVersionLabel: String,
-    coreBackendName: String
+    coreBackendName: String,
+    private val storageGateway: StorageCleanupGateway = object : StorageCleanupGateway {}
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -36,6 +39,10 @@ class SettingsViewModel(
 
     private val _effects = MutableSharedFlow<SettingsEffect>(extraBufferCapacity = 8)
     val effects: SharedFlow<SettingsEffect> = _effects.asSharedFlow()
+
+    init {
+        refreshStorage()
+    }
 
     fun onEvent(event: SettingsUiEvent) {
         when (event) {
@@ -79,6 +86,34 @@ class SettingsViewModel(
                     _effects.emit(SettingsEffect.VideoCoverEmbedModeUpdated(event.mode))
                 }
             }
+            SettingsUiEvent.RefreshStorageSummary -> refreshStorage()
+            SettingsUiEvent.MoveLegacyExportsOut -> runStorageAction(StorageCleanAction.MOVED_LEGACY_EXPORTS) {
+                storageGateway.moveLegacyExportsOut()
+            }
+            SettingsUiEvent.DeleteLegacyExports -> runStorageAction(StorageCleanAction.DELETED_LEGACY_EXPORTS) {
+                storageGateway.deleteLegacyExports()
+            }
+            SettingsUiEvent.ClearAppCache -> runStorageAction(StorageCleanAction.CLEARED_CACHE) {
+                storageGateway.clearAppCache()
+            }
+        }
+    }
+
+    private fun refreshStorage() {
+        viewModelScope.launch {
+            val summary = runCatching { storageGateway.inspectStorage() }.getOrNull() ?: return@launch
+            _uiState.update { it.copy(storageSummary = summary) }
+        }
+    }
+
+    private fun runStorageAction(action: StorageCleanAction, block: suspend () -> Int) {
+        if (_uiState.value.isStorageBusy) return
+        _uiState.update { it.copy(isStorageBusy = true) }
+        viewModelScope.launch {
+            val count = runCatching { block() }.getOrDefault(0)
+            val updated = runCatching { storageGateway.inspectStorage() }.getOrDefault(_uiState.value.storageSummary)
+            _uiState.update { it.copy(storageSummary = updated, isStorageBusy = false) }
+            _effects.emit(SettingsEffect.StorageCleaned(action, count))
         }
     }
 }

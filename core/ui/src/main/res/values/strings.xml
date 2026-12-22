@@ -147,6 +147,17 @@
     <string name="settings_all_files_granted_badge">Ghi trực tiếp (Zero-copy POSIX • Bật)</string>
     <string name="settings_all_files_missing_badge">Chưa cấp quyền tất cả tệp (đang dùng SAF copy)</string>
     <string name="settings_all_files_grant_button">Bật ghi trực tiếp</string>
+    <string name="settings_storage_title">Bộ nhớ &amp; Dữ liệu ứng dụng</string>
+    <string name="settings_storage_subtitle">Giải phóng video cũ trong Android/data và bộ nhớ đệm tạm</string>
+    <string name="settings_storage_legacy_label">Dữ liệu xuất cũ trong app</string>
+    <string name="settings_storage_cache_label">Bộ nhớ đệm (Thumbnail, Ảnh bìa, Temp)</string>
+    <string name="settings_storage_files_count">%1$s • %2$d tệp</string>
+    <string name="settings_storage_move_out_cta">Chuyển ra Movies/Music</string>
+    <string name="settings_storage_delete_legacy_cta">Xóa dữ liệu cũ</string>
+    <string name="settings_storage_clear_cache_cta">Dọn bộ nhớ đệm</string>
+    <string name="settings_storage_moved_snackbar">Đã chuyển %1$d tệp ra Movies/Music và giải phóng dữ liệu app</string>
+    <string name="settings_storage_deleted_snackbar">Đã xóa %1$d tệp dữ liệu cũ trong app</string>
+    <string name="settings_storage_cache_cleared_snackbar">Đã dọn %1$d tệp bộ nhớ đệm</string>
     <string name="studio_empty_recent_title">Chưa có dự án nào gần đây</string>
     <string name="studio_empty_recent_body">Video và file nhạc bạn xuất sẽ tự động lưu tại đây để mở lại hoặc phát nhanh.</string>
     <string name="studio_empty_recent_cta">Mở Chia Video</string>

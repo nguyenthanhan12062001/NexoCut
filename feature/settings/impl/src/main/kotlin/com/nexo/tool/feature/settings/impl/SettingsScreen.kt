@@ -33,6 +33,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,6 +55,7 @@ import com.nexo.tool.feature.settings.impl.components.SectionHeader
 import com.nexo.tool.feature.settings.impl.components.SettingsAboutCard
 import com.nexo.tool.feature.settings.impl.components.SettingsBentoCard
 import com.nexo.tool.feature.settings.impl.components.SettingsOutputFolderCard
+import com.nexo.tool.feature.settings.impl.components.SettingsStorageCard
 import com.nexo.tool.feature.settings.impl.components.SettingsTopBar
 import com.nexo.tool.feature.settings.impl.components.SettingsVideoCoverCard
 
@@ -67,6 +69,7 @@ fun SettingsScreen(
     modifier: Modifier = Modifier
 ) {
     BackHandler { onBack() }
+    LaunchedEffect(Unit) { onEvent(SettingsUiEvent.RefreshStorageSummary) }
 
     val effectiveSystemName = if (systemLanguageCode.lowercase().startsWith("vi")) {
         AppLanguage.VI.nativeName
@@ -243,6 +246,13 @@ fun SettingsScreen(
 
             item {
                 SettingsOutputFolderCard(
+                    state = state,
+                    onEvent = onEvent
+                )
+            }
+
+            item {
+                SettingsStorageCard(
                     state = state,
                     onEvent = onEvent
                 )

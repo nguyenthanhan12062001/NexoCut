@@ -32,14 +32,6 @@ object RealMediaMerger {
         checkCancelled()
         require(plan.items.size >= 2) { "Select at least 2 files to merge" }
         val isAudio = plan.mediaKind == MergeMediaKind.AUDIO
-        val directCustomDir = MediaIoHelpers.resolveDirectDirectoryFromTreeUri(customOutputTreeUri)
-        val useSaf = directCustomDir == null && !customOutputTreeUri.isNullOrBlank()
-        val targetDir = when {
-            directCustomDir != null -> directCustomDir
-            useSaf -> File(context.cacheDir, "saf_export").apply { mkdirs() }
-            else -> RealMediaExporter.resolveOutputDirectory(context, isAudio = isAudio)
-        }
-
         val stem = plan.outputBaseName
             .trim()
             .ifBlank { if (isAudio) "merged_audio" else "merged_video" }
@@ -55,9 +47,13 @@ object RealMediaMerger {
             isAudio -> "$stem.m4a" to "audio/mp4"
             else -> "$stem.mp4" to "video/mp4"
         }
-        val desiredFinal = if (useSaf) File(targetDir, outName)
-        else MediaIoHelpers.resolveUniqueOutputFile(targetDir, outName)
-        val tempFile = MediaIoHelpers.createTempWorkingFile(desiredFinal)
+        val exportTarget = AppStorageManager.prepareExportTarget(
+            context = context,
+            desiredName = outName,
+            isAudio = isAudio,
+            customOutputTreeUri = customOutputTreeUri
+        )
+        val tempFile = exportTarget.tempFile
 
         try {
             when {
@@ -69,19 +65,14 @@ object RealMediaMerger {
             }
 
             checkCancelled()
-            val exported = if (useSaf) {
-                onProgress(94)
-                val treeUri = Uri.parse(customOutputTreeUri)
-                val docUri = RealMediaExporter.copyFileToSafTree(
-                    context, tempFile, treeUri, mimeType, desiredFinal.name, checkCancelled
-                )
-                tempFile.delete()
-                ExportedMediaFile(location = docUri.toString(), displayName = desiredFinal.name)
-            } else {
-                val committed = MediaIoHelpers.commitTempFile(tempFile, desiredFinal)
-                MediaIoHelpers.scanExportedMediaFile(context, committed, mimeType)
-                ExportedMediaFile(location = committed.absolutePath, displayName = committed.name)
-            }
+            if (exportTarget.useSafTree || exportTarget.usePublicMediaStore) onProgress(94)
+            val exported = AppStorageManager.finalizeExportTempFile(
+                context = context,
+                target = exportTarget,
+                mimeType = mimeType,
+                isAudio = isAudio,
+                checkCancelled = checkCancelled
+            )
             onProgress(100)
             exported
         } catch (t: Throwable) {

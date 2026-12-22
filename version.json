@@ -7,31 +7,40 @@
     "betaPattern": "^v\\d+\\.\\d+\\.\\d+-beta\\.\\d+$",
     "stablePattern": "^v\\d+\\.\\d+\\.\\d+$"
   },
-  "maxIssuedVersionCode": 14,
+  "maxIssuedVersionCode": 16,
   "defaultChannel": "stable",
   "channels": {
     "stable": {
-      "versionName": "1.8.0",
-      "versionCode": 13,
+      "versionName": "1.9.0",
+      "versionCode": 15,
       "minSupportedVersionCode": 1,
       "status": "draft",
-      "releaseTag": "v1.8.0",
+      "releaseTag": "v1.9.0",
       "releaseDate": "2026-12-21",
       "markAsLatest": true,
-      "releaseNotes": "Nâng cấp v1.8.0 (tối ưu riêng Motorola Edge 2021 / Snapdragon 778G 5G): khóa ABI arm64-v8a & nâng minSdk=30, dọn dependency thừa, bật C++17 Release -O3 -flto & -march=armv8.2-a+fp16+dotprod, bỏ fallback Kotlin ở bản release, viết lại Audio DSP C++17 dùng AArch64 NEON SIMD + DirectByteBuffer zero-copy (1 lần JNI/chunk), bật màn hình 144Hz & Turbo Mode (KEY_PRIORITY=0), thêm quyền MANAGE_EXTERNAL_STORAGE ghi trực tiếp zero-copy POSIX (kèm nút bật trong Cài đặt) & sửa lỗi CI Robolectric/Maven Central 429."
+      "releaseNotes": "Nâng cấp v1.9.0: Khắc phục triệt để tình trạng phình Dữ liệu người dùng (AppStorageManager định tuyến xuất mặc định ra MediaStore công khai Movies/Music/NexoCut thay vì Android/data, dọn ngay file tạm .tmp/.pcm.tmp/.covrtmp và áp trần cache 64 MB khi khởi động), bổ sung thẻ Bộ nhớ & Dữ liệu ứng dụng trong Cài đặt để chuyển file cũ ra ngoài hoặc dọn cache chỉ với 1 chạm."
     },
     "beta": {
-      "versionName": "1.9.0-beta.1",
-      "versionCode": 14,
+      "versionName": "1.10.0-beta.1",
+      "versionCode": 16,
       "minSupportedVersionCode": 1,
       "status": "draft",
-      "releaseTag": "v1.9.0-beta.1",
+      "releaseTag": "v1.10.0-beta.1",
       "releaseDate": "2026-12-21",
       "markAsLatest": false,
-      "releaseNotes": "Nhánh Beta chuẩn bị chu kỳ kế tiếp sau v1.8.0."
+      "releaseNotes": "Nhánh Beta chuẩn bị chu kỳ kế tiếp sau v1.9.0."
     }
   },
   "history": [
+    {
+      "channel": "stable",
+      "versionName": "1.8.0",
+      "versionCode": 13,
+      "releaseTag": "v1.8.0",
+      "releaseDate": "2026-12-21",
+      "status": "draft",
+      "releaseNotes": "Nâng cấp v1.8.0 (tối ưu riêng Motorola Edge 2021 / Snapdragon 778G 5G): khóa ABI arm64-v8a & nâng minSdk=30, dọn dependency thừa, bật C++17 Release -O3 -flto & -march=armv8.2-a+fp16+dotprod, bỏ fallback Kotlin ở bản release, viết lại Audio DSP C++17 dùng AArch64 NEON SIMD + DirectByteBuffer zero-copy (1 lần JNI/chunk), bật màn hình 144Hz & Turbo Mode (KEY_PRIORITY=0), thêm quyền MANAGE_EXTERNAL_STORAGE ghi trực tiếp zero-copy POSIX (kèm nút bật trong Cài đặt) & sửa lỗi CI Robolectric/Maven Central 429."
+    },
     {
       "channel": "stable",
       "versionName": "1.7.0",

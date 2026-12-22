@@ -5,9 +5,7 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
-import android.media.MediaScannerConnection
 import android.net.Uri
-import android.os.Environment
 import android.provider.DocumentsContract
 import com.nexo.tool.core.model.AudioTrimPlan
 import com.nexo.tool.core.model.ExportJob
@@ -27,11 +25,8 @@ data class ExportedMediaFile(
  */
 object RealMediaExporter {
 
-    fun resolveOutputDirectory(context: Context, isAudio: Boolean): File {
-        val type = if (isAudio) Environment.DIRECTORY_MUSIC else Environment.DIRECTORY_MOVIES
-        val base = context.getExternalFilesDir(type) ?: File(context.filesDir, if (isAudio) "Music" else "Movies")
-        return File(base, "NexoCut").apply { mkdirs() }
-    }
+    fun resolveOutputDirectory(context: Context, isAudio: Boolean): File =
+        MediaIoHelpers.resolvePreferredOutputDirectory(context, isAudio)
 
     fun exportVideoSegment(
         context: Context,
@@ -43,9 +38,13 @@ object RealMediaExporter {
     ): Result<ExportedMediaFile> = MediaIoHelpers.runCancellableCatching {
         checkCancelled()
         val sourceUri = Uri.parse(requireNotNull(job.sourceUriString) { "Missing source video URI" })
-        val useSaf = !customOutputTreeUri.isNullOrBlank()
-        val targetDir = if (useSaf) File(context.cacheDir, "saf_export").apply { mkdirs() }
-        else resolveOutputDirectory(context, isAudio = false)
+        val directCustomDir = MediaIoHelpers.resolveDirectDirectoryFromTreeUri(customOutputTreeUri)
+        val useSaf = directCustomDir == null && !customOutputTreeUri.isNullOrBlank()
+        val targetDir = when {
+            directCustomDir != null -> directCustomDir
+            useSaf -> File(context.cacheDir, "saf_export").apply { mkdirs() }
+            else -> resolveOutputDirectory(context, isAudio = false)
+        }
         MediaIoHelpers.checkAvailableSpace(targetDir, estimateSourceSpanBytes(context, sourceUri, job.exportEndMs - job.exportStartMs))
 
         val desiredFinal = if (useSaf) File(targetDir, job.fileName)
@@ -108,14 +107,7 @@ object RealMediaExporter {
                 ExportedMediaFile(location = mediaUri.toString(), displayName = desiredFinal.name)
             } else {
                 val committed = MediaIoHelpers.commitTempFile(tempFile, desiredFinal)
-                runCatching {
-                    MediaScannerConnection.scanFile(
-                        context.applicationContext,
-                        arrayOf(committed.absolutePath),
-                        arrayOf("video/mp4"),
-                        null
-                    )
-                }
+                MediaIoHelpers.scanExportedMediaFile(context, committed, "video/mp4")
                 ExportedMediaFile(location = committed.absolutePath, displayName = committed.name)
             }
             onProgress(100)
@@ -241,9 +233,13 @@ object RealMediaExporter {
         val sourceUri = Uri.parse(requireNotNull(plan.sourceUriString ?: job.sourceUriString) {
             "Missing source audio URI"
         })
-        val useSaf = !customOutputTreeUri.isNullOrBlank()
-        val targetDir = if (useSaf) File(context.cacheDir, "saf_export").apply { mkdirs() }
-        else resolveOutputDirectory(context, isAudio = true)
+        val directCustomDir = MediaIoHelpers.resolveDirectDirectoryFromTreeUri(customOutputTreeUri)
+        val useSaf = directCustomDir == null && !customOutputTreeUri.isNullOrBlank()
+        val targetDir = when {
+            directCustomDir != null -> directCustomDir
+            useSaf -> File(context.cacheDir, "saf_export").apply { mkdirs() }
+            else -> resolveOutputDirectory(context, isAudio = true)
+        }
         val mime = context.contentResolver.getType(sourceUri).orEmpty().lowercase()
         val isMp3Source = mime.contains("mpeg") || plan.sourceFileName.lowercase().endsWith(".mp3")
         val usesDsp = plan.fadeInMs > 0L || plan.fadeOutMs > 0L || plan.normalizeAudio
@@ -297,6 +293,7 @@ object RealMediaExporter {
                 ExportedMediaFile(location = docUri.toString(), displayName = desiredFinal.name)
             } else {
                 val committed = MediaIoHelpers.commitTempFile(tempFile, desiredFinal)
+                MediaIoHelpers.scanExportedMediaFile(context, committed, outputMime)
                 ExportedMediaFile(location = committed.absolutePath, displayName = committed.name)
             }
             onProgress(100)

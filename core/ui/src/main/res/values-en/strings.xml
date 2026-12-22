@@ -144,6 +144,9 @@
     <string name="settings_output_folder_reset">Default</string>
     <string name="settings_output_folder_saved_snackbar">Output folder set to: %1$s</string>
     <string name="settings_output_folder_reset_snackbar">Output folder reset to app default</string>
+    <string name="settings_all_files_granted_badge">Direct write (Zero-copy POSIX • Active)</string>
+    <string name="settings_all_files_missing_badge">All files access off (using SAF copy)</string>
+    <string name="settings_all_files_grant_button">Enable direct write</string>
     <string name="studio_empty_recent_title">No recent projects yet</string>
     <string name="studio_empty_recent_body">Exported videos and audio tracks appear here automatically for quick replay and reuse.</string>
     <string name="studio_empty_recent_cta">Open Split Video</string>

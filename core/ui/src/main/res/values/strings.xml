@@ -144,6 +144,9 @@
     <string name="settings_output_folder_reset">Mặc định</string>
     <string name="settings_output_folder_saved_snackbar">Đã đổi thư mục lưu đầu ra: %1$s</string>
     <string name="settings_output_folder_reset_snackbar">Đã đặt lại thư mục lưu mặc định của ứng dụng</string>
+    <string name="settings_all_files_granted_badge">Ghi trực tiếp (Zero-copy POSIX • Bật)</string>
+    <string name="settings_all_files_missing_badge">Chưa cấp quyền tất cả tệp (đang dùng SAF copy)</string>
+    <string name="settings_all_files_grant_button">Bật ghi trực tiếp</string>
     <string name="studio_empty_recent_title">Chưa có dự án nào gần đây</string>
     <string name="studio_empty_recent_body">Video và file nhạc bạn xuất sẽ tự động lưu tại đây để mở lại hoặc phát nhanh.</string>
     <string name="studio_empty_recent_cta">Mở Chia Video</string>

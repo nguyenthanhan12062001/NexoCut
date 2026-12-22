@@ -1,8 +1,14 @@
 package com.nexo.tool.core.mediaandroid
 
+import android.content.Context
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
+import android.media.MediaScannerConnection
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.DocumentsContract
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExecutorCoroutineDispatcher
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -57,8 +63,8 @@ object MediaIoHelpers {
         return ByteBuffer.allocate(safeSize)
     }
 
-    fun applyBackgroundCodecPriority(format: MediaFormat) {
-        runCatching { format.setInteger(MediaFormat.KEY_PRIORITY, 1) }
+    fun applyBackgroundCodecPriority(format: MediaFormat, turboMode: Boolean = true) {
+        runCatching { format.setInteger(MediaFormat.KEY_PRIORITY, if (turboMode) 0 else 1) }
     }
 
     fun computeDynamicVideoBitrate(
@@ -143,6 +149,49 @@ object MediaIoHelpers {
         if (muxer == null) return
         if (started) {
             muxer.stop()
+        }
+    }
+
+    fun hasAllFilesAccess(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+            runCatching { Environment.isExternalStorageManager() }.getOrDefault(false)
+
+    /**
+     * Maps a primary-volume SAF tree URI directly to a POSIX [File] directory when
+     * `MANAGE_EXTERNAL_STORAGE` is granted so muxers can write and rename() with zero copy overhead.
+     */
+    fun resolveDirectDirectoryFromTreeUri(treeUriString: String?): File? {
+        if (!hasAllFilesAccess() || treeUriString.isNullOrBlank()) return null
+        val docId = runCatching { DocumentsContract.getTreeDocumentId(Uri.parse(treeUriString)) }.getOrNull()
+            ?.takeIf { it.isNotBlank() } ?: return null
+        val parts = docId.split(':', limit = 2)
+        if (parts.size != 2 || !parts[0].equals("primary", ignoreCase = true)) return null
+        val relPath = parts[1].trim('/')
+        val dir = if (relPath.isEmpty()) Environment.getExternalStorageDirectory()
+        else File(Environment.getExternalStorageDirectory(), relPath)
+        dir.mkdirs()
+        return dir.takeIf { it.isDirectory && it.canWrite() }
+    }
+
+    fun resolvePreferredOutputDirectory(context: Context, isAudio: Boolean): File {
+        val type = if (isAudio) Environment.DIRECTORY_MUSIC else Environment.DIRECTORY_MOVIES
+        if (hasAllFilesAccess()) {
+            val publicDir = File(Environment.getExternalStoragePublicDirectory(type), "NexoCut")
+            publicDir.mkdirs()
+            if (publicDir.isDirectory && publicDir.canWrite()) return publicDir
+        }
+        val base = context.getExternalFilesDir(type) ?: File(context.filesDir, if (isAudio) "Music" else "Movies")
+        return File(base, "NexoCut").apply { mkdirs() }
+    }
+
+    fun scanExportedMediaFile(context: Context, file: File, mimeType: String) {
+        runCatching {
+            MediaScannerConnection.scanFile(
+                context.applicationContext,
+                arrayOf(file.absolutePath),
+                arrayOf(mimeType),
+                null
+            )
         }
     }
 

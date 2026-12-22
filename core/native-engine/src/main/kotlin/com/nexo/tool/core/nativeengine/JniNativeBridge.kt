@@ -5,6 +5,7 @@ import com.nexo.tool.core.model.EngineErrorCode
 import com.nexo.tool.core.model.EngineException
 import com.nexo.tool.core.model.ExportJobStatus
 import com.nexo.tool.core.model.VideoSegment
+import java.nio.ByteBuffer
 
 /**
  * JVM/Android bridge binding libnexotool_engine.so (C++17).
@@ -68,6 +69,18 @@ class JniNativeBridge(
         fadeOutMs: Long,
         normalizePeak: Boolean
     ): ShortArray?
+
+    private external fun nativeApplyFadeEnvelopePcm16InPlace(
+        directBuffer: ByteBuffer,
+        sampleCount: Int,
+        startFrameOffset: Long,
+        totalFrames: Long,
+        sampleRateHz: Int,
+        channels: Int,
+        fadeInMs: Long,
+        fadeOutMs: Long,
+        normGain: Float
+    ): Boolean
 
     private external fun nativeBuildId3v23Tag(
         title: String,
@@ -197,6 +210,47 @@ class JniNativeBridge(
             null
         } ?: requireFallback("nativeApplyFadeEnvelopePcm16 returned null")
             .applyFadeEnvelopePcm16(pcmSamples, sampleRateHz, channels, fadeInMs, fadeOutMs, normalizePeak)
+    }
+
+    override fun applyFadeEnvelopePcm16InPlace(
+        directBuffer: ByteBuffer,
+        sampleCount: Int,
+        startFrameOffset: Long,
+        totalFrames: Long,
+        sampleRateHz: Int,
+        channels: Int,
+        fadeInMs: Long,
+        fadeOutMs: Long,
+        normGain: Float
+    ) {
+        if (!isNativeLoaded) {
+            requireFallback("library not loaded").applyFadeEnvelopePcm16InPlace(
+                directBuffer, sampleCount, startFrameOffset, totalFrames, sampleRateHz, channels, fadeInMs, fadeOutMs, normGain
+            )
+            return
+        }
+        if (!directBuffer.isDirect) {
+            if (!allowFallback) {
+                throw IllegalStateException("applyFadeEnvelopePcm16InPlace requires a direct ByteBuffer in release builds")
+            }
+            requireFallback("non-direct ByteBuffer").applyFadeEnvelopePcm16InPlace(
+                directBuffer, sampleCount, startFrameOffset, totalFrames, sampleRateHz, channels, fadeInMs, fadeOutMs, normGain
+            )
+            return
+        }
+        val ok = runCatching {
+            nativeApplyFadeEnvelopePcm16InPlace(
+                directBuffer, sampleCount, startFrameOffset, totalFrames, sampleRateHz, channels, fadeInMs, fadeOutMs, normGain
+            )
+        }.getOrElse { err ->
+            if (!allowFallback) throw IllegalStateException("nativeApplyFadeEnvelopePcm16InPlace failed in release build", err)
+            false
+        }
+        if (!ok) {
+            requireFallback("nativeApplyFadeEnvelopePcm16InPlace returned false").applyFadeEnvelopePcm16InPlace(
+                directBuffer, sampleCount, startFrameOffset, totalFrames, sampleRateHz, channels, fadeInMs, fadeOutMs, normGain
+            )
+        }
     }
 
     override fun buildId3v23Tag(

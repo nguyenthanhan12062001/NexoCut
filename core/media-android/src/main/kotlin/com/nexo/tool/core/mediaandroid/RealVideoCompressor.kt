@@ -48,9 +48,13 @@ object RealVideoCompressor {
     ): Result<ExportedMediaFile> = MediaIoHelpers.runCancellableCatching {
         checkCancelled()
         val sourceUri = Uri.parse(plan.sourceUriString)
-        val useSaf = !customOutputTreeUri.isNullOrBlank()
-        val targetDir = if (useSaf) File(context.cacheDir, "saf_export").apply { mkdirs() }
-        else RealMediaExporter.resolveOutputDirectory(context, isAudio = false)
+        val directCustomDir = MediaIoHelpers.resolveDirectDirectoryFromTreeUri(customOutputTreeUri)
+        val useSaf = directCustomDir == null && !customOutputTreeUri.isNullOrBlank()
+        val targetDir = when {
+            directCustomDir != null -> directCustomDir
+            useSaf -> File(context.cacheDir, "saf_export").apply { mkdirs() }
+            else -> RealMediaExporter.resolveOutputDirectory(context, isAudio = false)
+        }
 
         val stem = plan.outputBaseName.trim().ifBlank { "compressed_video" }
             .replace(Regex("[^A-Za-z0-9._-]"), "_")
@@ -71,6 +75,7 @@ object RealVideoCompressor {
                 ExportedMediaFile(location = docUri.toString(), displayName = desiredFinal.name)
             } else {
                 val committed = MediaIoHelpers.commitTempFile(tempFile, desiredFinal)
+                MediaIoHelpers.scanExportedMediaFile(context, committed, "video/mp4")
                 ExportedMediaFile(location = committed.absolutePath, displayName = committed.name)
             }
             onProgress(100)

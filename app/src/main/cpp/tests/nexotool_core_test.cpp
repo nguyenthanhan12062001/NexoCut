@@ -137,6 +137,18 @@ void TestAudioDsp() {
     EXPECT_TRUE(samples[1000] > 30500 && samples[1000] <= 32767);
     // Tail fades down cleanly
     EXPECT_TRUE(samples[1998] < 1000);
+
+    // Chunked in-place DSP matches full-buffer output bit-for-bit
+    std::vector<int16_t> fullRef(2000, 4000);
+    std::vector<int16_t> chunked(2000, 4000);
+    const float refGain = nexotool::ComputePeakNormalizationGain(fullRef);
+    nexotool::ApplyFadeEnvelopePcm16(fullRef, 1000, 2, 200LL, 200LL, true);
+    nexotool::ApplyFadeEnvelopePcm16Chunk(chunked.data(), 600, 0, 1000, 1000, 2, 200LL, 200LL, refGain);
+    nexotool::ApplyFadeEnvelopePcm16Chunk(chunked.data() + 600, 800, 300, 1000, 1000, 2, 200LL, 200LL, refGain);
+    nexotool::ApplyFadeEnvelopePcm16Chunk(chunked.data() + 1400, 600, 700, 1000, 1000, 2, 200LL, 200LL, refGain);
+    for (size_t idx = 0; idx < fullRef.size(); ++idx) {
+        EXPECT_EQ(fullRef[idx], chunked[idx]);
+    }
 }
 
 void TestContainerMetadataId3() {

@@ -6,6 +6,8 @@ import com.nexo.tool.core.model.EngineException
 import com.nexo.tool.core.model.ExportJobStatus
 import com.nexo.tool.core.model.VideoSegment
 import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.nio.charset.StandardCharsets
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -179,6 +181,38 @@ class ReferenceCoreEngine : NexoCoreEngine {
             }
         }
         return out
+    }
+
+    override fun applyFadeEnvelopePcm16InPlace(
+        directBuffer: ByteBuffer,
+        sampleCount: Int,
+        startFrameOffset: Long,
+        totalFrames: Long,
+        sampleRateHz: Int,
+        channels: Int,
+        fadeInMs: Long,
+        fadeOutMs: Long,
+        normGain: Float
+    ) {
+        if (sampleRateHz <= 0 || channels <= 0 || totalFrames <= 0L || sampleCount <= 0) return
+        val byteLen = sampleCount * 2
+        if (directBuffer.capacity() < byteLen) return
+        val shorts = directBuffer.duplicate().apply {
+            clear()
+            limit(byteLen)
+        }.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+        val clipDurationMs = (totalFrames * 1_000L) / sampleRateHz.toLong()
+        val frameCount = sampleCount / channels
+        for (f in 0 until frameCount) {
+            val posMs = ((startFrameOffset + f) * 1_000L) / sampleRateHz.toLong()
+            val gain = normGain * computeFadeGain(posMs, clipDurationMs, fadeInMs, fadeOutMs)
+            val base = f * channels
+            for (ch in 0 until channels) {
+                val idx = base + ch
+                val scaled = (shorts.get(idx).toFloat() * gain).roundToInt()
+                shorts.put(idx, scaled.coerceIn(-32768, 32767).toShort())
+            }
+        }
     }
 
     private fun computePeakNormalizationGain(samples: ShortArray): Float {

@@ -9,6 +9,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
 class NexoCoreEngineTest {
 
@@ -182,5 +184,42 @@ class NexoCoreEngineTest {
             threw = true
         }
         assertTrue(threw)
+    }
+
+    @Test
+    fun `applyFadeEnvelopePcm16InPlace matches full-buffer envelope across split chunks`() {
+        val totalFrames = 1000
+        val channels = 2
+        val sampleRateHz = 1000
+        val pcm = ShortArray(totalFrames * channels) { idx -> (4000 + (idx % 300)).toShort() }
+        val expected = engine.applyFadeEnvelopePcm16(
+            pcmSamples = pcm,
+            sampleRateHz = sampleRateHz,
+            channels = channels,
+            fadeInMs = 200L,
+            fadeOutMs = 200L,
+            normalizePeak = false
+        )
+
+        val chunks = listOf(0 to 300, 300 to 700, 700 to 1000)
+        val actual = ShortArray(pcm.size)
+        for ((startFrame, endFrame) in chunks) {
+            val sampleCount = (endFrame - startFrame) * channels
+            val directBuf = ByteBuffer.allocateDirect(sampleCount * 2).order(ByteOrder.LITTLE_ENDIAN)
+            directBuf.asShortBuffer().put(pcm, startFrame * channels, sampleCount)
+            engine.applyFadeEnvelopePcm16InPlace(
+                directBuffer = directBuf,
+                sampleCount = sampleCount,
+                startFrameOffset = startFrame.toLong(),
+                totalFrames = totalFrames.toLong(),
+                sampleRateHz = sampleRateHz,
+                channels = channels,
+                fadeInMs = 200L,
+                fadeOutMs = 200L,
+                normGain = 1f
+            )
+            directBuf.asShortBuffer().get(actual, startFrame * channels, sampleCount)
+        }
+        assertEquals(expected.toList(), actual.toList())
     }
 }

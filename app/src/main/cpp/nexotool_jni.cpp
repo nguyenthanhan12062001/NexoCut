@@ -140,6 +140,40 @@ Java_com_nexo_tool_core_nativeengine_JniNativeBridge_nativeApplyFadeEnvelopePcm1
     return out;
 }
 
+JNIEXPORT jboolean JNICALL
+Java_com_nexo_tool_core_nativeengine_JniNativeBridge_nativeApplyFadeEnvelopePcm16InPlace(
+    JNIEnv* env,
+    jobject /*thiz*/,
+    jobject directBuffer,
+    jint sampleCount,
+    jlong startFrameOffset,
+    jlong totalFrames,
+    jint sampleRateHz,
+    jint channels,
+    jlong fadeInMs,
+    jlong fadeOutMs,
+    jfloat normGain
+) {
+    if (directBuffer == nullptr || sampleCount < 0) return JNI_FALSE;
+    void* ptr = env->GetDirectBufferAddress(directBuffer);
+    const jlong capacityBytes = env->GetDirectBufferCapacity(directBuffer);
+    if (ptr == nullptr || capacityBytes < static_cast<jlong>(sampleCount) * 2LL) {
+        return JNI_FALSE;
+    }
+    nexotool::ApplyFadeEnvelopePcm16Chunk(
+        reinterpret_cast<int16_t*>(ptr),
+        static_cast<size_t>(sampleCount),
+        static_cast<int64_t>(startFrameOffset),
+        static_cast<int64_t>(totalFrames),
+        static_cast<int32_t>(sampleRateHz),
+        static_cast<int32_t>(channels),
+        static_cast<int64_t>(fadeInMs),
+        static_cast<int64_t>(fadeOutMs),
+        static_cast<float>(normGain)
+    );
+    return JNI_TRUE;
+}
+
 JNIEXPORT jbyteArray JNICALL
 Java_com_nexo_tool_core_nativeengine_JniNativeBridge_nativeBuildId3v23Tag(
     JNIEnv* env,

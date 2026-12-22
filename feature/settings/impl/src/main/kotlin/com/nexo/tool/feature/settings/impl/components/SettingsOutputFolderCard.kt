@@ -2,7 +2,10 @@ package com.nexo.tool.feature.settings.impl.components
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
 import android.provider.DocumentsContract
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -28,6 +31,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,6 +66,12 @@ internal fun SettingsOutputFolderCard(
             val label = formatTreeFolderLabel(uri)
             onEvent(SettingsUiEvent.SelectOutputFolder(uri.toString(), label))
         }
+    }
+    var hasAllFilesAccess by remember { mutableStateOf(checkAllFilesAccess()) }
+    val allFilesLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        hasAllFilesAccess = checkAllFilesAccess()
     }
 
     val savedUri = state.outputFolderUri
@@ -126,6 +139,16 @@ internal fun SettingsOutputFolderCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.testTag("settings_output_folder_value")
                 )
+                Text(
+                    text = if (hasAllFilesAccess) {
+                        stringResource(R.string.settings_all_files_granted_badge)
+                    } else {
+                        stringResource(R.string.settings_all_files_missing_badge)
+                    },
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                    color = if (hasAllFilesAccess) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.testTag("settings_all_files_status")
+                )
             }
         }
 
@@ -184,8 +207,40 @@ internal fun SettingsOutputFolderCard(
                 }
             }
         }
+
+        if (!hasAllFilesAccess && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            OutlinedButton(
+                onClick = {
+                    val appIntent = Intent(
+                        Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                        Uri.parse("package:${context.packageName}")
+                    )
+                    runCatching { allFilesLauncher.launch(appIntent) }.onFailure {
+                        runCatching {
+                            allFilesLauncher.launch(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                        }
+                    }
+                },
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("settings_all_files_grant_button")
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_all_files_grant_button),
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
     }
 }
+
+private fun checkAllFilesAccess(): Boolean =
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+        runCatching { Environment.isExternalStorageManager() }.getOrDefault(false)
 
 private fun formatTreeFolderLabel(treeUri: Uri): String {
     val docId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }

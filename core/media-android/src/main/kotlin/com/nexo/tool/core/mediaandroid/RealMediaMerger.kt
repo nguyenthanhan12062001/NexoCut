@@ -32,9 +32,13 @@ object RealMediaMerger {
         checkCancelled()
         require(plan.items.size >= 2) { "Select at least 2 files to merge" }
         val isAudio = plan.mediaKind == MergeMediaKind.AUDIO
-        val useSaf = !customOutputTreeUri.isNullOrBlank()
-        val targetDir = if (useSaf) File(context.cacheDir, "saf_export").apply { mkdirs() }
-        else RealMediaExporter.resolveOutputDirectory(context, isAudio = isAudio)
+        val directCustomDir = MediaIoHelpers.resolveDirectDirectoryFromTreeUri(customOutputTreeUri)
+        val useSaf = directCustomDir == null && !customOutputTreeUri.isNullOrBlank()
+        val targetDir = when {
+            directCustomDir != null -> directCustomDir
+            useSaf -> File(context.cacheDir, "saf_export").apply { mkdirs() }
+            else -> RealMediaExporter.resolveOutputDirectory(context, isAudio = isAudio)
+        }
 
         val stem = plan.outputBaseName
             .trim()
@@ -75,6 +79,7 @@ object RealMediaMerger {
                 ExportedMediaFile(location = docUri.toString(), displayName = desiredFinal.name)
             } else {
                 val committed = MediaIoHelpers.commitTempFile(tempFile, desiredFinal)
+                MediaIoHelpers.scanExportedMediaFile(context, committed, mimeType)
                 ExportedMediaFile(location = committed.absolutePath, displayName = committed.name)
             }
             onProgress(100)

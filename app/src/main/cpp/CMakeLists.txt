@@ -5,7 +5,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-# Platform-independent C++17 core (can be compiled both for Android NDK and host unit tests)
+# Platform-independent C++17 core (compiled both for Android arm64-v8a NDK and host unit tests)
 add_library(
     nexotool_core
     STATIC
@@ -21,7 +21,17 @@ target_include_directories(nexotool_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 if(MSVC)
     target_compile_options(nexotool_core PRIVATE /W4)
 else()
-    target_compile_options(nexotool_core PRIVATE -Wall -Wextra -Wpedantic)
+    target_compile_options(
+        nexotool_core
+        PRIVATE
+        -Wall -Wextra -Wpedantic
+        $<$<CONFIG:Release>:-O3>
+        $<$<CONFIG:Release>:-flto>
+    )
+    if(ANDROID AND CMAKE_ANDROID_ARCH_ABI STREQUAL "arm64-v8a")
+        # Snapdragon 778G (Cortex-A78): ARMv8.2-A + FP16 + DotProd + NEON SIMD
+        target_compile_options(nexotool_core PRIVATE -march=armv8.2-a+fp16+dotprod)
+    endif()
 endif()
 
 if(ANDROID)
@@ -32,10 +42,24 @@ if(ANDROID)
     )
 
     target_include_directories(nexotool_engine PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-    target_compile_options(nexotool_engine PRIVATE -Wall -Wextra -Wpedantic)
+    target_compile_options(
+        nexotool_engine
+        PRIVATE
+        -Wall -Wextra -Wpedantic
+        $<$<CONFIG:Release>:-O3>
+        $<$<CONFIG:Release>:-flto>
+    )
+    if(CMAKE_ANDROID_ARCH_ABI STREQUAL "arm64-v8a")
+        target_compile_options(nexotool_engine PRIVATE -march=armv8.2-a+fp16+dotprod)
+    endif()
 
     # Required for Android 15+/targetSdk 35+ 16 KB memory page-size compatibility
-    target_link_options(nexotool_engine PRIVATE "-Wl,-z,max-page-size=16384")
+    target_link_options(
+        nexotool_engine
+        PRIVATE
+        "-Wl,-z,max-page-size=16384"
+        $<$<CONFIG:Release>:-flto>
+    )
 
     target_link_libraries(
         nexotool_engine
@@ -64,4 +88,3 @@ if(NEXOTOOL_BUILD_TESTS AND NOT ANDROID)
     endif()
     add_test(NAME nexotool_core_test COMMAND nexotool_core_test)
 endif()
-

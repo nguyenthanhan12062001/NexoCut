@@ -262,8 +262,8 @@ object RealAudioDspExporter {
 
             val encInfo = MediaCodec.BufferInfo()
             val watchdog = MediaIoHelpers.CodecProgressWatchdog()
-            val byteChunk = ByteArray(CHUNK_SHORTS * 2)
-            val shortChunk = ShortArray(CHUNK_SHORTS)
+            val backing = ByteArray(CHUNK_SHORTS * 2)
+            val directBuf = ByteBuffer.allocateDirect(CHUNK_SHORTS * 2).order(ByteOrder.LITTLE_ENDIAN)
             var pendingShorts = 0
             var pendingCursor = 0
             var framesFed = 0L
@@ -280,17 +280,16 @@ object RealAudioDspExporter {
                         if (inIdx >= 0) {
                             watchdog.markProgress()
                             if (pendingCursor >= pendingShorts && !eofRead) {
-                                val readBytes = readEvenBytes(input, byteChunk)
+                                val readBytes = readEvenBytes(input, backing)
                                 if (readBytes <= 0) {
                                     eofRead = true
                                 } else {
                                     val count = readBytes / 2
-                                    ByteBuffer.wrap(byteChunk, 0, readBytes)
-                                        .order(ByteOrder.LITTLE_ENDIAN)
-                                        .asShortBuffer()
-                                        .get(shortChunk, 0, count)
-                                    applyChunkEnvelopePcm16(
-                                        chunk = shortChunk,
+                                    directBuf.clear()
+                                    directBuf.put(backing, 0, readBytes)
+                                    directBuf.flip()
+                                    coreEngine.applyFadeEnvelopePcm16InPlace(
+                                        directBuffer = directBuf,
                                         sampleCount = count,
                                         startFrameOffset = framesFed,
                                         totalFrames = totalFrames,
@@ -298,8 +297,7 @@ object RealAudioDspExporter {
                                         channels = stats.channels,
                                         fadeInMs = fadeInMs,
                                         fadeOutMs = fadeOutMs,
-                                        normGain = normGain,
-                                        coreEngine = coreEngine
+                                        normGain = normGain
                                     )
                                     pendingShorts = count
                                     pendingCursor = 0
@@ -313,10 +311,10 @@ object RealAudioDspExporter {
                                 val inBuf = encoder.getInputBuffer(inIdx)!!
                                 inBuf.clear()
                                 val count = minOf(inBuf.remaining() / 2, pendingShorts - pendingCursor)
-                                val outBytes = ByteBuffer.allocate(count * 2).order(ByteOrder.LITTLE_ENDIAN)
-                                outBytes.asShortBuffer().put(shortChunk, pendingCursor, count)
-                                outBytes.rewind()
-                                inBuf.put(outBytes)
+                                val slice = directBuf.duplicate()
+                                slice.position(pendingCursor * 2)
+                                slice.limit((pendingCursor + count) * 2)
+                                inBuf.put(slice)
                                 val ptsUs = (framesFed * 1_000_000L) / stats.sampleRateHz
                                 encoder.queueInputBuffer(inIdx, 0, count * 2, ptsUs, 0)
                                 pendingCursor += count

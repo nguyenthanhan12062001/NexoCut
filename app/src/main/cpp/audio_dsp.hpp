@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -21,6 +22,23 @@ float ComputeFadeGain(
  * capped at [1.0f, 8.0f] so quiet audio scales cleanly without clipping or noise explosion.
  */
 float ComputePeakNormalizationGain(const std::vector<int16_t>& samples);
+
+/**
+ * Applies trim fade envelope and peak normalization in-place on a streaming chunk of
+ * interleaved 16-bit PCM samples starting at startFrameOffset. Uses ARM NEON SIMD
+ * on arm64-v8a for constant-gain interior spans.
+ */
+void ApplyFadeEnvelopePcm16Chunk(
+    int16_t* samples,
+    size_t sampleCount,
+    int64_t startFrameOffset,
+    int64_t totalFrames,
+    int32_t sampleRateHz,
+    int32_t channels,
+    int64_t fadeInMs,
+    int64_t fadeOutMs,
+    float normGain
+);
 
 /**
  * Applies trim fade envelope (and optional peak normalization) in-place on 16-bit interleaved PCM samples.

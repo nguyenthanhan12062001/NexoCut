@@ -3,6 +3,7 @@ package com.nexo.tool.core.nativeengine
 import com.nexo.tool.core.model.ArtifactPair
 import com.nexo.tool.core.model.ExportJobStatus
 import com.nexo.tool.core.model.VideoSegment
+import java.nio.ByteBuffer
 
 /**
  * Explicit typed contract over the C++17 native core engine.
@@ -49,6 +50,18 @@ interface NexoCoreEngine {
         fadeOutMs: Long,
         normalizePeak: Boolean = false
     ): ShortArray
+
+    fun applyFadeEnvelopePcm16InPlace(
+        directBuffer: ByteBuffer,
+        sampleCount: Int,
+        startFrameOffset: Long,
+        totalFrames: Long,
+        sampleRateHz: Int,
+        channels: Int,
+        fadeInMs: Long,
+        fadeOutMs: Long,
+        normGain: Float
+    )
 
     fun buildId3v23Tag(
         title: String,

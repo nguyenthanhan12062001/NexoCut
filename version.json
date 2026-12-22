@@ -7,31 +7,40 @@
     "betaPattern": "^v\\d+\\.\\d+\\.\\d+-beta\\.\\d+$",
     "stablePattern": "^v\\d+\\.\\d+\\.\\d+$"
   },
-  "maxIssuedVersionCode": 12,
+  "maxIssuedVersionCode": 14,
   "defaultChannel": "stable",
   "channels": {
     "stable": {
-      "versionName": "1.7.0",
-      "versionCode": 11,
+      "versionName": "1.8.0",
+      "versionCode": 13,
       "minSupportedVersionCode": 1,
       "status": "draft",
-      "releaseTag": "v1.7.0",
+      "releaseTag": "v1.8.0",
       "releaseDate": "2026-12-21",
       "markAsLatest": true,
-      "releaseNotes": "Nâng cấp v1.7.0: Sửa lỗi giải mã đoạn đầu tiên khi xuất lossless (LosslessMuxSanitizer chuẩn hóa cờ sample, loại bỏ priming âm & giữ thứ tự PTS B-frame), thêm nút Gộp vào đoạn trước cho đoạn cuối, thêm tùy chọn Mờ đen 1 giây cuối (GPU uBrightness shader), và thêm nút Tắt chèn ảnh bìa để tự lấy frame đầu mỗi đoạn."
+      "releaseNotes": "Nâng cấp v1.8.0 (tối ưu riêng Motorola Edge 2021 / Snapdragon 778G 5G): khóa ABI arm64-v8a & nâng minSdk=30, dọn dependency thừa, bật C++17 Release -O3 -flto & -march=armv8.2-a+fp16+dotprod, bỏ fallback Kotlin ở bản release, viết lại Audio DSP C++17 dùng AArch64 NEON SIMD + DirectByteBuffer zero-copy (1 lần JNI/chunk), bật màn hình 144Hz & Turbo Mode (KEY_PRIORITY=0), thêm quyền MANAGE_EXTERNAL_STORAGE ghi trực tiếp zero-copy POSIX (kèm nút bật trong Cài đặt) & sửa lỗi CI Robolectric/Maven Central 429."
     },
     "beta": {
-      "versionName": "1.8.0-beta.1",
-      "versionCode": 12,
+      "versionName": "1.9.0-beta.1",
+      "versionCode": 14,
       "minSupportedVersionCode": 1,
       "status": "draft",
-      "releaseTag": "v1.8.0-beta.1",
+      "releaseTag": "v1.9.0-beta.1",
       "releaseDate": "2026-12-21",
       "markAsLatest": false,
-      "releaseNotes": "Nhánh Beta chuẩn bị chu kỳ kế tiếp sau v1.7.0."
+      "releaseNotes": "Nhánh Beta chuẩn bị chu kỳ kế tiếp sau v1.8.0."
     }
   },
   "history": [
+    {
+      "channel": "stable",
+      "versionName": "1.7.0",
+      "versionCode": 11,
+      "releaseTag": "v1.7.0",
+      "releaseDate": "2026-12-21",
+      "status": "released",
+      "releaseNotes": "Nâng cấp v1.7.0: Sửa lỗi giải mã đoạn đầu tiên khi xuất lossless (LosslessMuxSanitizer chuẩn hóa cờ sample, loại bỏ priming âm & giữ thứ tự PTS B-frame), thêm nút Gộp vào đoạn trước cho đoạn cuối, thêm tùy chọn Mờ đen 1 giây cuối (GPU uBrightness shader), và thêm nút Tắt chèn ảnh bìa để tự lấy frame đầu mỗi đoạn."
+    },
     {
       "channel": "stable",
       "versionName": "1.6.0",

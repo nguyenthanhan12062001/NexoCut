@@ -28,12 +28,27 @@ class MainActivity : ComponentActivity() {
             )
         }
         incomingVideoUri.value = extractSharedVideoUri(intent)
+        enableHighRefreshRateDisplay()
         enableEdgeToEdge()
         setContent {
             NexoToolApp(
                 incomingVideoUri = incomingVideoUri.value,
                 onIncomingVideoHandled = { incomingVideoUri.value = null }
             )
+        }
+    }
+
+    private fun enableHighRefreshRateDisplay() {
+        val activeDisplay = display ?: return
+        val current = activeDisplay.mode
+        val bestMode = activeDisplay.supportedModes
+            .filter { it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight }
+            .maxByOrNull { it.refreshRate }
+            ?: return
+        if (bestMode.modeId != current.modeId) {
+            window.attributes = window.attributes.apply {
+                preferredDisplayModeId = bestMode.modeId
+            }
         }
     }
 

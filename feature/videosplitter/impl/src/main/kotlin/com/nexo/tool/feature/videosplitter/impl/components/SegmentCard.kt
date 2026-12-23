@@ -34,6 +34,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nexo.tool.core.common.TimeFormatter
+import com.nexo.tool.core.model.EpisodeBadgeConfig
 import com.nexo.tool.core.model.VideoSegment
 import com.nexo.tool.core.ui.R
 import com.nexo.tool.core.ui.components.CoverThumbnail
@@ -45,7 +46,9 @@ internal fun SegmentCard(
     onEdit: () -> Unit,
     selected: Boolean = true,
     onToggleSelected: (() -> Unit)? = null,
-    onMergeWithPrevious: (() -> Unit)? = null
+    onMergeWithPrevious: (() -> Unit)? = null,
+    episodeBadgeConfig: EpisodeBadgeConfig? = null,
+    totalSegments: Int = 0
 ) {
     val overlapSec = segment.appliedOverlapMs / 1000L
     val timeRangeText = "${TimeFormatter.formatMmSs(segment.exportStartMs)} – ${TimeFormatter.formatMmSs(segment.exportEndMs)}"
@@ -100,6 +103,15 @@ internal fun SegmentCard(
                     contentDescription = stringResource(R.string.cd_pick_cover),
                     modifier = Modifier.fillMaxSize()
                 )
+                if (episodeBadgeConfig?.enabled == true) {
+                    EpisodeBadgeOverlay(
+                        config = episodeBadgeConfig,
+                        segmentIndex = segment.index,
+                        totalSegments = totalSegments,
+                        modifier = Modifier.fillMaxSize(),
+                        compactPreview = true
+                    )
+                }
             }
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {

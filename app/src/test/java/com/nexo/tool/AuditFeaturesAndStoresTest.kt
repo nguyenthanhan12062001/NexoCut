@@ -9,6 +9,7 @@ import com.nexo.tool.core.mediaandroid.MediaPipelineRepository
 import com.nexo.tool.core.model.AudioTrimPlan
 import com.nexo.tool.core.model.CoverRef
 import com.nexo.tool.core.model.CoverSourceKind
+import com.nexo.tool.core.model.EpisodeBadgeConfig
 import com.nexo.tool.core.model.ExportJob
 import com.nexo.tool.core.model.ExportJobStatus
 import com.nexo.tool.core.model.ExportMediaType
@@ -330,7 +331,9 @@ class AuditFeaturesAndStoresTest {
             segments: List<VideoSegment>,
             sourceUriString: String?,
             frameAccurate: Boolean,
-            fadeOutToBlackMs: Long
+            fadeOutToBlackMs: Long,
+            episodeBadge: EpisodeBadgeConfig?,
+            totalSegments: Int
         ): List<ExportJob> = segments.map {
             ExportJob("job_${it.index}", "p_part0${it.index}.mp4", mediaType = ExportMediaType.VIDEO_PART, status = ExportJobStatus.QUEUED, progressPercent = 0, cover = it.cover, frameAccurate = frameAccurate, fadeOutToBlackMs = fadeOutToBlackMs)
         }

@@ -29,12 +29,12 @@ class NexoToolRobolectricTest {
     val composeRule = createComposeRule()
 
     @Test
-    fun `app identity matches NexoCut and com_nexo_tool v1_9_0`() {
+    fun `app identity matches NexoCut and com_nexo_tool v1_10_0`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         assertEquals("NexoCut", context.getString(R.string.app_name))
         assertEquals("com.nexo.tool", BuildConfig.APPLICATION_ID)
-        assertEquals("1.9.0", BuildConfig.VERSION_NAME)
-        assertEquals(15, BuildConfig.VERSION_CODE)
+        assertEquals("1.10.0", BuildConfig.VERSION_NAME)
+        assertEquals(17, BuildConfig.VERSION_CODE)
     }
 
     @Test

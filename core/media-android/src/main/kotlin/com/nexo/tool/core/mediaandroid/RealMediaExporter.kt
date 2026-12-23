@@ -52,8 +52,14 @@ object RealMediaExporter {
         val endUs = job.exportEndMs.coerceAtLeast(job.exportStartMs + 500L) * 1_000L
         val spanUs = (endUs - startUs).coerceAtLeast(1_000L)
         val customCoverUri = job.cover.uriString?.takeIf { job.cover.isCustomCover && job.cover.hasImage }
-        val useIntroFrame = job.videoCoverEmbedMode == VideoCoverEmbedMode.VIDEO_INTRO_FRAME && customCoverUri != null
-        val introBitmap = if (useIntroFrame) Id3CoverEmbedder.loadCoverBitmap(context, customCoverUri) else null
+        val badgeSpec = job.episodeBadge?.takeIf { it.config.enabled }
+        val badgeEnabled = badgeSpec != null
+        val useIntroFrame = job.videoCoverEmbedMode == VideoCoverEmbedMode.VIDEO_INTRO_FRAME &&
+            (customCoverUri != null || badgeEnabled)
+        val preparedCoverBitmap = if (badgeEnabled || useIntroFrame) {
+            EpisodeBadgeRenderer.resolveCoverBitmap(context, sourceUri, startUs, customCoverUri, badgeSpec)
+        } else null
+        val introBitmap = if (useIntroFrame) preparedCoverBitmap else null
 
         try {
             val fadeOutUs = job.fadeOutToBlackMs.coerceAtLeast(0L) * 1_000L
@@ -70,7 +76,7 @@ object RealMediaExporter {
                     onProgress = onProgress
                 )
             } else {
-                exportLosslessVideoMuxer(
+                val losslessOutcome = exportLosslessVideoMuxer(
                     context = context,
                     sourceUri = sourceUri,
                     startUs = startUs,
@@ -80,18 +86,34 @@ object RealMediaExporter {
                     checkCancelled = checkCancelled,
                     onProgress = onProgress
                 )
+                if (losslessOutcome.needsReencodeRepair) {
+                    checkCancelled()
+                    FrameAccurateVideoTrimmer.exportSegment(
+                        context = context,
+                        sourceUri = sourceUri,
+                        startUs = startUs,
+                        endUs = endUs,
+                        outFile = tempFile,
+                        coverIntroBitmap = null,
+                        fadeOutDurationUs = 0L,
+                        checkCancelled = checkCancelled,
+                        onProgress = onProgress
+                    )
+                }
             }
 
             checkCancelled()
-            if (customCoverUri != null) {
+            if (preparedCoverBitmap != null) {
+                onProgress(90)
+                val jpegBytes = EpisodeBadgeRenderer.compressToJpeg(preparedCoverBitmap)
+                Mp4CoverAtomEmbedder.injectCoverAtom(tempFile, "image/jpeg", jpegBytes, coreEngine)
+                if (badgeSpec?.config?.saveSeparateJpg == true) {
+                    EpisodeBadgeRenderer.saveLooseCoverJpg(context, job.fileName, jpegBytes, customOutputTreeUri, checkCancelled)
+                }
+            } else if (customCoverUri != null) {
                 onProgress(90)
                 Id3CoverEmbedder.loadCoverArt(context, customCoverUri)?.let { coverArt ->
-                    Mp4CoverAtomEmbedder.injectCoverAtom(
-                        mp4File = tempFile,
-                        coverMimeType = coverArt.mimeType,
-                        coverBytes = coverArt.bytes,
-                        coreEngine = coreEngine
-                    )
+                    Mp4CoverAtomEmbedder.injectCoverAtom(tempFile, coverArt.mimeType, coverArt.bytes, coreEngine)
                 }
             }
 
@@ -110,8 +132,17 @@ object RealMediaExporter {
             tempFile.delete()
             throw t
         } finally {
-            introBitmap?.recycle()
+            preparedCoverBitmap?.recycle()
         }
+    }
+
+    private data class LosslessMuxOutcome(
+        val hadAudioTrack: Boolean,
+        val writtenAudioSamples: Int,
+        val hasNonMonotonicVideoPts: Boolean
+    ) {
+        val needsReencodeRepair: Boolean
+            get() = (hadAudioTrack && writtenAudioSamples == 0) || hasNonMonotonicVideoPts
     }
 
     private fun exportLosslessVideoMuxer(
@@ -123,7 +154,7 @@ object RealMediaExporter {
         outFile: File,
         checkCancelled: () -> Unit,
         onProgress: (Int) -> Unit
-    ) {
+    ): LosslessMuxOutcome {
         val extractor = MediaExtractor()
         var muxer: MediaMuxer? = null
         var muxerStarted = false
@@ -132,6 +163,7 @@ object RealMediaExporter {
             extractor.setDataSource(context, sourceUri, null)
             val trackIndexMap = mutableMapOf<Int, Int>()
             val videoDstTracks = mutableSetOf<Int>()
+            val audioDstTracks = mutableSetOf<Int>()
             muxer = MediaMuxer(outFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
 
             var rotationHint = 0
@@ -148,7 +180,9 @@ object RealMediaExporter {
                     videoDstTracks.add(dst)
                 } else if (mime.startsWith("audio/")) {
                     extractor.selectTrack(i)
-                    trackIndexMap[i] = muxer.addTrack(format)
+                    val dst = muxer.addTrack(format)
+                    trackIndexMap[i] = dst
+                    audioDstTracks.add(dst)
                 }
             }
             require(trackIndexMap.isNotEmpty()) { "No video or audio tracks found in source file" }
@@ -158,7 +192,7 @@ object RealMediaExporter {
             muxerStarted = true
             onProgress(12)
 
-            if (startUs > 0L) extractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+            extractor.seekTo(startUs.coerceAtLeast(0L), MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
             val buffer = MediaIoHelpers.allocateCopyBuffer(extractor)
             val bufferInfo = MediaCodec.BufferInfo()
             val sanitizer = LosslessMuxSanitizer(hasVideoTrack = videoDstTracks.isNotEmpty())
@@ -207,6 +241,11 @@ object RealMediaExporter {
             MediaIoHelpers.safeStopMuxerOrThrow(muxer, muxerStarted)
             muxerStarted = false
             completedOk = true
+            return LosslessMuxOutcome(
+                hadAudioTrack = audioDstTracks.isNotEmpty(),
+                writtenAudioSamples = sanitizer.writtenAudioSamples,
+                hasNonMonotonicVideoPts = sanitizer.hasNonMonotonicVideoPts
+            )
         } finally {
             if (!completedOk && muxerStarted) runCatching { muxer?.stop() }
             runCatching { muxer?.release() }

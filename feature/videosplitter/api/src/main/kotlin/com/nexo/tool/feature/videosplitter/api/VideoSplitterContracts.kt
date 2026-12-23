@@ -1,6 +1,7 @@
 package com.nexo.tool.feature.videosplitter.api
 
 import com.nexo.tool.core.model.CoverRef
+import com.nexo.tool.core.model.EpisodeBadgeConfig
 import com.nexo.tool.core.model.SplitMode
 import com.nexo.tool.core.model.VideoSegment
 
@@ -25,7 +26,8 @@ data class VideoSplitterUiState(
     val errorMessage: String? = null,
     val isLoadingSource: Boolean = false,
     val frameAccurate: Boolean = false,
-    val fadeOutToBlack: Boolean = false
+    val fadeOutToBlack: Boolean = false,
+    val episodeBadgeConfig: EpisodeBadgeConfig = EpisodeBadgeConfig()
 ) {
     val hasRealSource: Boolean get() = !sourceUriString.isNullOrBlank()
     val selectedSegmentCount: Int get() = segments.count { it.index !in deselectedSegmentIndices }
@@ -59,6 +61,8 @@ sealed interface VideoSplitterUiEvent {
     data class SelectAllSegments(val selected: Boolean) : VideoSplitterUiEvent
     data class ToggleFrameAccurate(val enabled: Boolean) : VideoSplitterUiEvent
     data class ToggleFadeOutToBlack(val enabled: Boolean) : VideoSplitterUiEvent
+    data class ToggleEpisodeBadge(val enabled: Boolean) : VideoSplitterUiEvent
+    data class UpdateEpisodeBadgeConfig(val config: EpisodeBadgeConfig) : VideoSplitterUiEvent
     data class RemoveCustomCut(val positionMs: Long) : VideoSplitterUiEvent
     data class PrepareCoverTarget(val segmentIndex: Int) : VideoSplitterUiEvent
     data class UpdateSegmentCover(val segmentIndex: Int, val cover: CoverRef) : VideoSplitterUiEvent

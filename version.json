@@ -7,31 +7,40 @@
     "betaPattern": "^v\\d+\\.\\d+\\.\\d+-beta\\.\\d+$",
     "stablePattern": "^v\\d+\\.\\d+\\.\\d+$"
   },
-  "maxIssuedVersionCode": 16,
+  "maxIssuedVersionCode": 18,
   "defaultChannel": "stable",
   "channels": {
     "stable": {
-      "versionName": "1.9.0",
-      "versionCode": 15,
+      "versionName": "1.10.0",
+      "versionCode": 17,
       "minSupportedVersionCode": 1,
       "status": "draft",
-      "releaseTag": "v1.9.0",
-      "releaseDate": "2026-12-21",
+      "releaseTag": "v1.10.0",
+      "releaseDate": "2026-12-22",
       "markAsLatest": true,
-      "releaseNotes": "Nâng cấp v1.9.0: Khắc phục triệt để tình trạng phình Dữ liệu người dùng (AppStorageManager định tuyến xuất mặc định ra MediaStore công khai Movies/Music/NexoCut thay vì Android/data, dọn ngay file tạm .tmp/.pcm.tmp/.covrtmp và áp trần cache 64 MB khi khởi động), bổ sung thẻ Bộ nhớ & Dữ liệu ứng dụng trong Cài đặt để chuyển file cũ ra ngoài hoặc dọn cache chỉ với 1 chạm."
+      "releaseNotes": "Nâng cấp v1.10.0: Sửa lỗi mất tiếng và không nhận mã hóa TikTok ở đoạn đầu tiên (startUs = 0) bằng cách lọc negative AAC priming trước khi tạo track âm thanh và tự động sửa bằng FrameAccurateVideoTrimmer khi phát hiện track rỗng/B-frame không đơn điệu. Bổ sung tính năng tự chèn số tập lên ảnh bìa & thumbnail (10 mẫu dựng sẵn, 8 định dạng + tiền tố tự nhập, 5 vị trí an toàn TikTok, chọn số bắt đầu, 3 cỡ chữ, tự chọn màu nền/màu chữ, hỗ trợ cả ảnh bìa tùy chỉnh lẫn frame đầu độ phân giải cao đến 1280px, xem trước trực tiếp trên từng đoạn, và tùy chọn lưu kèm file JPG rời để chọn trực tiếp khi đăng TikTok)."
     },
     "beta": {
-      "versionName": "1.10.0-beta.1",
-      "versionCode": 16,
+      "versionName": "1.11.0-beta.1",
+      "versionCode": 18,
       "minSupportedVersionCode": 1,
       "status": "draft",
-      "releaseTag": "v1.10.0-beta.1",
-      "releaseDate": "2026-12-21",
+      "releaseTag": "v1.11.0-beta.1",
+      "releaseDate": "2026-12-22",
       "markAsLatest": false,
-      "releaseNotes": "Nhánh Beta chuẩn bị chu kỳ kế tiếp sau v1.9.0."
+      "releaseNotes": "Nhánh Beta chuẩn bị chu kỳ kế tiếp sau v1.10.0."
     }
   },
   "history": [
+    {
+      "channel": "stable",
+      "versionName": "1.9.0",
+      "versionCode": 15,
+      "releaseTag": "v1.9.0",
+      "releaseDate": "2026-12-21",
+      "status": "draft",
+      "releaseNotes": "Nâng cấp v1.9.0: Khắc phục triệt để tình trạng phình Dữ liệu người dùng (AppStorageManager định tuyến xuất mặc định ra MediaStore công khai Movies/Music/NexoCut thay vì Android/data, dọn ngay file tạm .tmp/.pcm.tmp/.covrtmp và áp trần cache 64 MB khi khởi động), bổ sung thẻ Bộ nhớ & Dữ liệu ứng dụng trong Cài đặt để chuyển file cũ ra ngoài hoặc dọn cache chỉ với 1 chạm."
+    },
     {
       "channel": "stable",
       "versionName": "1.8.0",

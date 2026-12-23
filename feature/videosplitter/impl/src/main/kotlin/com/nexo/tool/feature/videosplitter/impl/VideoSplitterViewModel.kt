@@ -124,6 +124,8 @@ class VideoSplitterViewModel(
             }
             is VideoSplitterUiEvent.ToggleFrameAccurate -> _uiState.update { it.copy(frameAccurate = event.enabled) }
             is VideoSplitterUiEvent.ToggleFadeOutToBlack -> _uiState.update { it.copy(fadeOutToBlack = event.enabled) }
+            is VideoSplitterUiEvent.ToggleEpisodeBadge -> _uiState.update { it.copy(episodeBadgeConfig = it.episodeBadgeConfig.copy(enabled = event.enabled)) }
+            is VideoSplitterUiEvent.UpdateEpisodeBadgeConfig -> _uiState.update { it.copy(episodeBadgeConfig = event.config) }
             is VideoSplitterUiEvent.PrepareCoverTarget -> _uiState.update { it.copy(activeCoverTargetIndex = event.segmentIndex) }
             is VideoSplitterUiEvent.UpdateSegmentCover -> applySingleSegmentCover(event.segmentIndex, event.cover)
             is VideoSplitterUiEvent.ApplyBatchCover -> applyBatchCover(event.cover)
@@ -183,15 +185,9 @@ class VideoSplitterViewModel(
 
     private fun applyUndoRedo(isUndo: Boolean) {
         val cur = _uiState.value
-        val restored = if (isUndo) cutHistory.undo(cur.customCutPointsMs) else cutHistory.redo(cur.customCutPointsMs)
-        if (restored == null) return
+        val restored = (if (isUndo) cutHistory.undo(cur.customCutPointsMs) else cutHistory.redo(cur.customCutPointsMs)) ?: return
         _uiState.update {
-            it.copy(
-                splitMode = SplitMode.CUSTOM,
-                customCutPointsMs = restored,
-                canUndoCuts = cutHistory.canUndo,
-                canRedoCuts = cutHistory.canRedo
-            )
+            it.copy(splitMode = SplitMode.CUSTOM, customCutPointsMs = restored, canUndoCuts = cutHistory.canUndo, canRedoCuts = cutHistory.canRedo)
         }
         if (cur.hasRealSource) recomputePlan()
     }
@@ -213,7 +209,9 @@ class VideoSplitterViewModel(
                 segments = selected,
                 sourceUriString = state.sourceUriString,
                 frameAccurate = state.frameAccurate || state.fadeOutToBlack,
-                fadeOutToBlackMs = if (state.fadeOutToBlack) 1_000L else 0L
+                fadeOutToBlackMs = if (state.fadeOutToBlack) 1_000L else 0L,
+                episodeBadge = state.episodeBadgeConfig.takeIf { it.enabled },
+                totalSegments = state.segments.size
             )
             onJobsQueued(jobs)
             _effects.send(VideoSplitterEffect.ExportQueued(jobs.size))

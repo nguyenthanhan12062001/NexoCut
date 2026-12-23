@@ -57,6 +57,7 @@ import com.nexo.tool.feature.videosplitter.api.VideoSplitterUiEvent
 import com.nexo.tool.feature.videosplitter.api.VideoSplitterUiState
 import com.nexo.tool.feature.videosplitter.impl.components.BatchCoverBannerCard
 import com.nexo.tool.feature.videosplitter.impl.components.CustomCutEditorDialog
+import com.nexo.tool.feature.videosplitter.impl.components.EpisodeBadgeCard
 import com.nexo.tool.feature.videosplitter.impl.components.OverlapTimelineStrip
 import com.nexo.tool.feature.videosplitter.impl.components.QuickSplitPartsRow
 import com.nexo.tool.feature.videosplitter.impl.components.SegmentCard
@@ -159,22 +160,11 @@ fun VideoSplitterScreen(
                     )
                 }
             }
-            IconButton(
-                onClick = openVideoPicker,
-                modifier = Modifier.testTag("splitter_change_video_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.VideoLibrary,
-                    contentDescription = stringResource(R.string.splitter_pick_video),
-                    tint = MaterialTheme.colorScheme.primary
-                )
+            IconButton(onClick = openVideoPicker, modifier = Modifier.testTag("splitter_change_video_button")) {
+                Icon(Icons.Rounded.VideoLibrary, contentDescription = stringResource(R.string.splitter_pick_video), tint = MaterialTheme.colorScheme.primary)
             }
             IconButton(onClick = onShowHelp) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.HelpOutline,
-                    contentDescription = stringResource(R.string.action_help),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Icon(Icons.AutoMirrored.Rounded.HelpOutline, contentDescription = stringResource(R.string.action_help), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
 
@@ -301,12 +291,18 @@ fun VideoSplitterScreen(
                         onPickBatchCover = {
                             pendingCoverTarget = 0
                             onEvent(VideoSplitterUiEvent.PrepareCoverTarget(0))
-                            photoPickerLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
+                            photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                         },
                         onSelectEmbedMode = onSelectVideoCoverEmbedMode,
                         onClearCustomCovers = { onEvent(VideoSplitterUiEvent.ClearCustomCovers) }
+                    )
+                }
+                item {
+                    EpisodeBadgeCard(
+                        config = state.episodeBadgeConfig,
+                        totalSegments = state.segments.size,
+                        onToggleEnabled = { onEvent(VideoSplitterUiEvent.ToggleEpisodeBadge(it)) },
+                        onUpdateConfig = { onEvent(VideoSplitterUiEvent.UpdateEpisodeBadgeConfig(it)) }
                     )
                 }
                 item {
@@ -329,13 +325,13 @@ fun VideoSplitterScreen(
                     onPickCover = {
                         pendingCoverTarget = segment.index
                         onEvent(VideoSplitterUiEvent.PrepareCoverTarget(segment.index))
-                        photoPickerLauncher.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                        )
+                        photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     },
                     onEdit = {
                         cutDialogInitialSeconds = ((segment.coreStartMs + segment.coreEndMs) / 2_000L).toInt().coerceAtLeast(1)
-                    }
+                    },
+                    episodeBadgeConfig = state.episodeBadgeConfig,
+                    totalSegments = state.segments.size
                 )
             }
         }

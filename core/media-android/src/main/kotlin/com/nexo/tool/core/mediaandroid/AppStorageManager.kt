@@ -88,6 +88,63 @@ object AppStorageManager {
         }
     }
 
+    internal fun saveLooseCoverJpgFile(
+        context: Context,
+        sourceFile: File,
+        displayName: String,
+        customOutputTreeUri: String?,
+        checkCancelled: () -> Unit = {}
+    ): Uri? {
+        val directCustomDir = MediaIoHelpers.resolveDirectDirectoryFromTreeUri(customOutputTreeUri)
+        if (directCustomDir != null) {
+            val dest = MediaIoHelpers.resolveUniqueOutputFile(directCustomDir, displayName)
+            sourceFile.copyTo(dest, overwrite = true)
+            MediaIoHelpers.scanExportedMediaFile(context, dest, "image/jpeg")
+            return Uri.fromFile(dest)
+        }
+        if (!customOutputTreeUri.isNullOrBlank()) {
+            return runCatching {
+                RealMediaExporter.copyFileToSafTree(
+                    context = context,
+                    sourceFile = sourceFile,
+                    treeUri = Uri.parse(customOutputTreeUri),
+                    mimeType = "image/jpeg",
+                    displayName = displayName,
+                    checkCancelled = checkCancelled
+                )
+            }.getOrNull()
+        }
+        if (MediaIoHelpers.hasAllFilesAccess()) {
+            val picsDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "NexoCut")
+                .apply { mkdirs() }
+            if (picsDir.isDirectory && picsDir.canWrite()) {
+                val dest = MediaIoHelpers.resolveUniqueOutputFile(picsDir, displayName)
+                sourceFile.copyTo(dest, overwrite = true)
+                MediaIoHelpers.scanExportedMediaFile(context, dest, "image/jpeg")
+                return Uri.fromFile(dest)
+            }
+        }
+        val resolver = context.contentResolver
+        val collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+            put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/NexoCut")
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        val itemUri = resolver.insert(collection, values) ?: return null
+        return try {
+            resolver.openOutputStream(itemUri)?.use { out ->
+                sourceFile.inputStream().use { input -> input.copyTo(out, MediaIoHelpers.STREAM_CHUNK_BYTES) }
+            } ?: error("Cannot open MediaStore image output stream")
+            resolver.update(itemUri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+            itemUri
+        } catch (_: Throwable) {
+            runCatching { resolver.delete(itemUri, null, null) }
+            null
+        }
+    }
+
     fun migrateLegacyExportsToPublicMedia(context: Context): Int {
         var moved = 0
         val files = collectLegacyExportFiles(context)

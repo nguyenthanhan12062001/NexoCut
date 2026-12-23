@@ -5,6 +5,7 @@ import com.nexo.tool.core.mediaandroid.Mp4CoverAtomEmbedder
 import com.nexo.tool.core.model.AudioTrimPlan
 import com.nexo.tool.core.model.CoverRef
 import com.nexo.tool.core.model.CoverSourceKind
+import com.nexo.tool.core.model.EpisodeBadgeConfig
 import com.nexo.tool.core.model.ExportJob
 import com.nexo.tool.core.model.ExportJobStatus
 import com.nexo.tool.core.model.ExportMediaType
@@ -238,7 +239,9 @@ class VideoCoverPipelineTest {
             segments: List<VideoSegment>,
             sourceUriString: String?,
             frameAccurate: Boolean,
-            fadeOutToBlackMs: Long
+            fadeOutToBlackMs: Long,
+            episodeBadge: EpisodeBadgeConfig?,
+            totalSegments: Int
         ): List<ExportJob> = segments.map { seg ->
             ExportJob(
                 id = "job_${seg.index}",

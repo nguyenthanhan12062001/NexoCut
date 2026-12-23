@@ -74,7 +74,7 @@ data class SettingsUiState(
     val outputFolderUri: String? = null,
     val outputFolderLabel: String? = null,
     val videoCoverEmbedMode: VideoCoverEmbedMode = VideoCoverEmbedMode.MP4_METADATA_ATOM,
-    val appVersionLabel: String = "v1.9.0",
+    val appVersionLabel: String = "v1.10.0",
     val coreBackendName: String = "Reference",
     val authorName: String = APP_AUTHOR_NAME,
     val storageSummary: AppStorageSummary = AppStorageSummary(),

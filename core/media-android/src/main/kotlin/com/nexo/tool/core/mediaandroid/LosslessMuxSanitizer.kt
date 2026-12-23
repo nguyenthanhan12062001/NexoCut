@@ -36,10 +36,15 @@ class LosslessMuxSanitizer(
     private var firstVideoKeyFrameSeen = !hasVideoTrack
     private var basePtsUs = Long.MIN_VALUE
     private var flushed = false
+    private var lastVideoPtsUs = Long.MIN_VALUE
     private var lastAudioPtsUs = Long.MIN_VALUE
     private var minPendingPtsUs = Long.MAX_VALUE
     private var maxPendingPtsUs = Long.MIN_VALUE
     var writtenVideoSamples: Int = 0
+        private set
+    var writtenAudioSamples: Int = 0
+        private set
+    var hasNonMonotonicVideoPts: Boolean = false
         private set
 
     fun ingest(
@@ -123,7 +128,12 @@ class LosslessMuxSanitizer(
         if (!isVideo) {
             if (lastAudioPtsUs != Long.MIN_VALUE && shifted <= lastAudioPtsUs) return
             lastAudioPtsUs = shifted
+            writtenAudioSamples++
         } else {
+            if (lastVideoPtsUs != Long.MIN_VALUE && shifted < lastVideoPtsUs) {
+                hasNonMonotonicVideoPts = true
+            }
+            lastVideoPtsUs = shifted
             writtenVideoSamples++
         }
         val savedPos = buffer.position()
@@ -132,9 +142,32 @@ class LosslessMuxSanitizer(
         buffer.position(savedPos)
     }
 
+    enum class AudioSampleDecision {
+        ACCEPT,
+        SKIP,
+        END_OF_RANGE
+    }
+
     companion object {
         private const val EXTRACTOR_FLAG_SYNC = 1
         private const val BUFFER_FLAG_KEY_FRAME = 1
+
+        /**
+         * Distinguishes real EOF (`sampleTrackIndex < 0`) from negative AAC encoder priming
+         * timestamps (`samplePtsUs < 0` with a valid track index) so `startUs == 0` trims
+         * skip priming packets instead of terminating the entire audio track.
+         */
+        fun classifyAudioSample(
+            sampleTrackIndex: Int,
+            samplePtsUs: Long,
+            startUs: Long,
+            endUs: Long
+        ): AudioSampleDecision = when {
+            sampleTrackIndex < 0 -> AudioSampleDecision.END_OF_RANGE
+            samplePtsUs > endUs -> AudioSampleDecision.END_OF_RANGE
+            samplePtsUs < startUs -> AudioSampleDecision.SKIP
+            else -> AudioSampleDecision.ACCEPT
+        }
 
         fun mapExtractorFlagsToBufferFlags(rawExtractorFlags: Int): Int {
             // Keep only the sync/key-frame bit; never leak ENCRYPTED (2) or PARTIAL_FRAME (4)

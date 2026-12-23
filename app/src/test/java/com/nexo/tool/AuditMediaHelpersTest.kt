@@ -235,6 +235,32 @@ class AuditMediaHelpersTest {
             emitted
         )
         assertEquals(4, sanitizer.writtenVideoSamples)
+        assertEquals(0, sanitizer.writtenAudioSamples)
+        assertTrue(sanitizer.hasNonMonotonicVideoPts)
+    }
+
+    @Test
+    fun `classifyAudioSample skips negative priming at startUs zero and stops only at EOF or endUs`() {
+        assertEquals(
+            LosslessMuxSanitizer.AudioSampleDecision.SKIP,
+            LosslessMuxSanitizer.classifyAudioSample(sampleTrackIndex = 1, samplePtsUs = -21_333L, startUs = 0L, endUs = 60_000_000L)
+        )
+        assertEquals(
+            LosslessMuxSanitizer.AudioSampleDecision.ACCEPT,
+            LosslessMuxSanitizer.classifyAudioSample(sampleTrackIndex = 1, samplePtsUs = 0L, startUs = 0L, endUs = 60_000_000L)
+        )
+        assertEquals(
+            LosslessMuxSanitizer.AudioSampleDecision.SKIP,
+            LosslessMuxSanitizer.classifyAudioSample(sampleTrackIndex = 1, samplePtsUs = 29_950_000L, startUs = 30_000_000L, endUs = 60_000_000L)
+        )
+        assertEquals(
+            LosslessMuxSanitizer.AudioSampleDecision.END_OF_RANGE,
+            LosslessMuxSanitizer.classifyAudioSample(sampleTrackIndex = -1, samplePtsUs = -1L, startUs = 0L, endUs = 60_000_000L)
+        )
+        assertEquals(
+            LosslessMuxSanitizer.AudioSampleDecision.END_OF_RANGE,
+            LosslessMuxSanitizer.classifyAudioSample(sampleTrackIndex = 1, samplePtsUs = 60_000_001L, startUs = 0L, endUs = 60_000_000L)
+        )
     }
 
     @Test

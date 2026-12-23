@@ -138,7 +138,8 @@ data class ExportJob(
     val videoCoverEmbedMode: VideoCoverEmbedMode = VideoCoverEmbedMode.MP4_METADATA_ATOM,
     val audioTrimPlan: AudioTrimPlan? = null,
     val mergePlan: MergePlan? = null,
-    val compressPlan: VideoCompressPlan? = null
+    val compressPlan: VideoCompressPlan? = null,
+    val episodeBadge: EpisodeBadgeJobSpec? = null
 )
 
 enum class MergeMediaKind {

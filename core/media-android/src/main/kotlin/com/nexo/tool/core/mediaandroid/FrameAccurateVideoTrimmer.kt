@@ -93,14 +93,15 @@ internal object FrameAccurateVideoTrimmer {
 
             audioExtractor.setDataSource(context, sourceUri, null)
             val srcAudioIdx = findTrack(audioExtractor, "audio/")
-            if (srcAudioIdx >= 0) {
+            val hasUsableAudio = if (srcAudioIdx >= 0) {
                 audioExtractor.selectTrack(srcAudioIdx)
                 if (startUs > 0L) audioExtractor.seekTo(startUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
-            }
-            val audioBuf = if (srcAudioIdx >= 0) MediaIoHelpers.allocateCopyBuffer(audioExtractor) else null
+                advanceAudioToStart(audioExtractor, startUs, endUs, checkCancelled)
+            } else false
+            val audioBuf = if (hasUsableAudio) MediaIoHelpers.allocateCopyBuffer(audioExtractor) else null
             val audioInfo = MediaCodec.BufferInfo()
-            var audioFirstPts = Long.MIN_VALUE
-            var audioDone = srcAudioIdx < 0
+            var lastAudioOutPtsUs = Long.MIN_VALUE
+            var audioDone = !hasUsableAudio
 
             muxer = MediaMuxer(outFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
             if (rotation != 0) muxer.setOrientationHint(rotation)
@@ -128,28 +129,40 @@ internal object FrameAccurateVideoTrimmer {
                 while (true) {
                     checkCancelled()
                     val pts = audioExtractor.sampleTime
-                    if (pts < 0L || pts > endUs) {
-                        audioDone = true
-                        break
+                    when (LosslessMuxSanitizer.classifyAudioSample(audioExtractor.sampleTrackIndex, pts, startUs, endUs)) {
+                        LosslessMuxSanitizer.AudioSampleDecision.END_OF_RANGE -> {
+                            audioDone = true
+                            break
+                        }
+                        LosslessMuxSanitizer.AudioSampleDecision.SKIP -> {
+                            if (!audioExtractor.advance()) {
+                                audioDone = true
+                                break
+                            }
+                            continue
+                        }
+                        LosslessMuxSanitizer.AudioSampleDecision.ACCEPT -> {
+                            val outPts = ptsOffsetUs + (pts - startUs).coerceAtLeast(0L)
+                            if (outPts > targetOutPtsUs) break
+                            audioInfo.offset = 0
+                            val size = audioExtractor.readSampleData(audioBuf, 0)
+                            if (size < 0) {
+                                audioDone = true
+                                break
+                            }
+                            if (lastAudioOutPtsUs == Long.MIN_VALUE || outPts > lastAudioOutPtsUs) {
+                                audioInfo.size = size
+                                audioInfo.presentationTimeUs = outPts
+                                audioInfo.flags = LosslessMuxSanitizer.mapExtractorFlagsToBufferFlags(audioExtractor.sampleFlags)
+                                muxer.writeSampleData(muxAudioTrack, audioBuf, audioInfo)
+                                lastAudioOutPtsUs = outPts
+                            }
+                            if (!audioExtractor.advance()) {
+                                audioDone = true
+                                break
+                            }
+                        }
                     }
-                    if (pts < startUs) {
-                        audioExtractor.advance()
-                        continue
-                    }
-                    val first = if (audioFirstPts == Long.MIN_VALUE) pts.also { audioFirstPts = it } else audioFirstPts
-                    val outPts = ptsOffsetUs + (pts - first).coerceAtLeast(0L)
-                    if (outPts > targetOutPtsUs) break
-                    audioInfo.offset = 0
-                    val size = audioExtractor.readSampleData(audioBuf, 0)
-                    if (size < 0) {
-                        audioDone = true
-                        break
-                    }
-                    audioInfo.size = size
-                    audioInfo.presentationTimeUs = outPts
-                    audioInfo.flags = LosslessMuxSanitizer.mapExtractorFlagsToBufferFlags(audioExtractor.sampleFlags)
-                    muxer.writeSampleData(muxAudioTrack, audioBuf, audioInfo)
-                    audioExtractor.advance()
                 }
             }
 
@@ -166,7 +179,7 @@ internal object FrameAccurateVideoTrimmer {
                         outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                             watchdog.markProgress()
                             muxVideoTrack = muxer.addTrack(encoder.outputFormat)
-                            if (srcAudioIdx >= 0) {
+                            if (hasUsableAudio) {
                                 muxAudioTrack = muxer.addTrack(audioExtractor.getTrackFormat(srcAudioIdx))
                             }
                             muxer.start()
@@ -315,6 +328,24 @@ internal object FrameAccurateVideoTrimmer {
             if (rot != 0) canvas.rotate((-rot).toFloat())
             canvas.scale(scale, scale)
             canvas.drawBitmap(source, -source.width / 2f, -source.height / 2f, Paint(Paint.FILTER_BITMAP_FLAG))
+        }
+    }
+
+    private fun advanceAudioToStart(
+        extractor: MediaExtractor,
+        startUs: Long,
+        endUs: Long,
+        checkCancelled: () -> Unit
+    ): Boolean {
+        while (true) {
+            checkCancelled()
+            when (LosslessMuxSanitizer.classifyAudioSample(extractor.sampleTrackIndex, extractor.sampleTime, startUs, endUs)) {
+                LosslessMuxSanitizer.AudioSampleDecision.END_OF_RANGE -> return false
+                LosslessMuxSanitizer.AudioSampleDecision.SKIP -> {
+                    if (!extractor.advance()) return false
+                }
+                LosslessMuxSanitizer.AudioSampleDecision.ACCEPT -> return true
+            }
         }
     }
 

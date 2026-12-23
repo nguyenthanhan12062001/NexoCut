@@ -5,6 +5,8 @@ import com.nexo.tool.core.common.DispatcherProvider
 import com.nexo.tool.core.model.AudioTrimPlan
 import com.nexo.tool.core.model.CoverRef
 import com.nexo.tool.core.model.CoverSourceKind
+import com.nexo.tool.core.model.EpisodeBadgeConfig
+import com.nexo.tool.core.model.EpisodeBadgeJobSpec
 import com.nexo.tool.core.model.ExportJob
 import com.nexo.tool.core.model.ExportJobStatus
 import com.nexo.tool.core.model.ExportMediaType
@@ -57,7 +59,9 @@ interface MediaPipelineRepository {
         segments: List<VideoSegment>,
         sourceUriString: String? = null,
         frameAccurate: Boolean = false,
-        fadeOutToBlackMs: Long = 0L
+        fadeOutToBlackMs: Long = 0L,
+        episodeBadge: EpisodeBadgeConfig? = null,
+        totalSegments: Int = segments.size
     ): List<ExportJob>
     suspend fun buildAudioExportJob(plan: AudioTrimPlan): ExportJob
     suspend fun buildMergeJob(plan: MergePlan): ExportJob
@@ -141,15 +145,21 @@ class DefaultMediaPipelineRepository(
         segments: List<VideoSegment>,
         sourceUriString: String?,
         frameAccurate: Boolean,
-        fadeOutToBlackMs: Long
+        fadeOutToBlackMs: Long,
+        episodeBadge: EpisodeBadgeConfig?,
+        totalSegments: Int
     ): List<ExportJob> = withContext(dispatchers.default) {
         val embedMode = videoCoverEmbedModeProvider()
+        val safeTotal = totalSegments.coerceAtLeast(segments.size).coerceAtLeast(1)
         segments.map { seg ->
             val pair = coreEngine.buildSegmentArtifactNames(baseFileName, seg.index, "mp4", "jpg")
+            val badgeSpec = episodeBadge?.takeIf { it.enabled }?.let {
+                EpisodeBadgeJobSpec(config = it, segmentIndex = seg.index, totalSegments = safeTotal)
+            }
             ExportJob(
                 id = "vid_${baseFileName}_${seg.index}_${System.nanoTime()}",
                 fileName = pair.mediaFileName,
-                pairedCoverName = null,
+                pairedCoverName = if (badgeSpec?.config?.saveSeparateJpg == true) pair.coverFileName else null,
                 mediaType = ExportMediaType.VIDEO_PART,
                 status = ExportJobStatus.QUEUED,
                 progressPercent = 0,
@@ -159,7 +169,8 @@ class DefaultMediaPipelineRepository(
                 exportEndMs = seg.exportEndMs,
                 frameAccurate = frameAccurate,
                 fadeOutToBlackMs = fadeOutToBlackMs.coerceAtLeast(0L),
-                videoCoverEmbedMode = embedMode
+                videoCoverEmbedMode = embedMode,
+                episodeBadge = badgeSpec
             )
         }
     }

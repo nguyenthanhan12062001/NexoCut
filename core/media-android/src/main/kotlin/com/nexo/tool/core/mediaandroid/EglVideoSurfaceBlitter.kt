@@ -165,8 +165,9 @@ internal class EglVideoSurfaceBlitter(encoderInputSurface: Surface) : AutoClosea
     /**
      * Uploads [bitmap] (pre-fitted and pre-rotated to encoder dimensions) and renders it as a frame.
      */
-    fun drawBitmapFrame(bitmap: Bitmap, presentationTimeUs: Long) {
-        if (bitmapTextureId == 0) {
+    fun drawBitmapFrame(bitmap: Bitmap, presentationTimeUs: Long, uploadTexture: Boolean = true) {
+        val createdTexture = bitmapTextureId == 0
+        if (createdTexture) {
             val textures = IntArray(1)
             GLES20.glGenTextures(1, textures, 0)
             bitmapTextureId = textures[0]
@@ -178,7 +179,9 @@ internal class EglVideoSurfaceBlitter(encoderInputSurface: Surface) : AutoClosea
         } else {
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, bitmapTextureId)
         }
-        GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bitmap, 0)
+        if (createdTexture || uploadTexture) {
+            GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bitmap, 0)
+        }
 
         if (bitmap.width > 0 && bitmap.height > 0) {
             GLES20.glViewport(0, 0, bitmap.width, bitmap.height)

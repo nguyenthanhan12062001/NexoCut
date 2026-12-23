@@ -22,7 +22,11 @@ internal object Id3CoverEmbedder {
         if (coverUriString.isNullOrBlank()) return null
         val uri = runCatching { Uri.parse(coverUriString) }.getOrNull() ?: return null
         val imageBytes = runCatching {
-            context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            if (uri.scheme == "file" && !uri.path.isNullOrBlank()) {
+                java.io.File(uri.path!!).takeIf { it.isFile }?.readBytes()
+            } else {
+                context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            }
         }.getOrNull()?.takeIf { it.isNotEmpty() && it.size <= MAX_COVER_BYTES } ?: return null
 
         val isPngHeader = imageBytes.size >= 4 &&

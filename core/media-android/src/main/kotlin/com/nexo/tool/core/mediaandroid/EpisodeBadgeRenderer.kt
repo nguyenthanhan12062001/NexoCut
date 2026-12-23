@@ -31,12 +31,14 @@ internal object EpisodeBadgeRenderer {
         sourceUri: Uri,
         startUs: Long,
         customCoverUri: String?,
-        badgeSpec: EpisodeBadgeJobSpec?
+        badgeSpec: EpisodeBadgeJobSpec?,
+        fallbackThumbUri: String? = null
     ): Bitmap? {
         val activeBadge = badgeSpec?.takeIf { it.config.enabled }
         val baseBitmap = when {
             !customCoverUri.isNullOrBlank() -> Id3CoverEmbedder.loadCoverBitmap(context, customCoverUri)
             activeBadge != null -> extractHighResFirstFrame(context, sourceUri, startUs)
+                ?: fallbackThumbUri?.let { Id3CoverEmbedder.loadCoverBitmap(context, it) }
             else -> null
         } ?: return null
 
@@ -79,7 +81,11 @@ internal object EpisodeBadgeRenderer {
     }
 
     fun renderBadgeOntoBitmap(source: Bitmap, spec: EpisodeBadgeJobSpec): Bitmap {
-        val out = source.copy(Bitmap.Config.ARGB_8888, true)
+        val out = source.copy(Bitmap.Config.ARGB_8888, true) ?: Bitmap.createBitmap(
+            source.width.coerceAtLeast(1),
+            source.height.coerceAtLeast(1),
+            Bitmap.Config.ARGB_8888
+        ).also { fallback -> Canvas(fallback).drawBitmap(source, 0f, 0f, null) }
         val canvas = Canvas(out)
         val cfg = spec.config
         val label = spec.resolveLabel()
@@ -258,10 +264,13 @@ internal object EpisodeBadgeRenderer {
                 val safeUs = startUs.coerceAtLeast(0L)
                 val raw = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
                     retriever.getScaledFrameAtTime(safeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, MAX_FRAME_SIDE_PX, MAX_FRAME_SIDE_PX)
+                        ?: retriever.getScaledFrameAtTime(safeUs, MediaMetadataRetriever.OPTION_NEXT_SYNC, MAX_FRAME_SIDE_PX, MAX_FRAME_SIDE_PX)
                         ?: retriever.getFrameAtTime(safeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                        ?: retriever.getFrameAtTime(safeUs, MediaMetadataRetriever.OPTION_NEXT_SYNC)
                         ?: retriever.getFrameAtTime(-1L)
                 } else {
                     retriever.getFrameAtTime(safeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                        ?: retriever.getFrameAtTime(safeUs, MediaMetadataRetriever.OPTION_NEXT_SYNC)
                         ?: retriever.getFrameAtTime(-1L)
                 } ?: return@runCatching null
                 val maxSide = maxOf(raw.width, raw.height)

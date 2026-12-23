@@ -304,6 +304,8 @@
     <string name="badge_section_bg_color">Background</string>
     <string name="badge_section_text_color">Text color</string>
     <string name="badge_color_auto">Auto</string>
+    <string name="badge_burn_intro_title">Burn into opening frame (0.5s)</string>
+    <string name="badge_burn_intro_subtitle">Required for Android Gallery, video players &amp; TikTok to show the badge</string>
     <string name="badge_save_jpg_title">Also save separate JPG cover</string>
     <string name="badge_save_jpg_subtitle">Writes a JPG into Pictures/NexoCut for direct TikTok upload</string>
     <string name="badge_pos_tl">Top L</string>

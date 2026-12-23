@@ -83,7 +83,8 @@ data class EpisodeBadgeConfig(
     val startNumber: Int = 1,
     val bgColorArgb: Int? = null,
     val textColorArgb: Int? = null,
-    val saveSeparateJpg: Boolean = false
+    val saveSeparateJpg: Boolean = false,
+    val burnIntoIntroFrame: Boolean = true
 ) {
     val resolvedBgArgb: Int get() = bgColorArgb ?: template.defaultBgArgb
     val resolvedTextArgb: Int get() = textColorArgb ?: template.defaultTextArgb

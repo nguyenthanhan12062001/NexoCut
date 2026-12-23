@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.nexo.tool.app.ExportQueueStore
 import com.nexo.tool.core.common.DispatcherProvider
 import com.nexo.tool.core.mediaandroid.MediaPipelineRepository
+import com.nexo.tool.core.mediaandroid.RealMediaExporter
 import com.nexo.tool.core.model.AudioTrimPlan
 import com.nexo.tool.core.model.EpisodeBadgeConfig
 import com.nexo.tool.core.model.EpisodeBadgeFormat
@@ -18,6 +19,7 @@ import com.nexo.tool.core.model.ExportMediaType
 import com.nexo.tool.core.model.MediaSourceInfo
 import com.nexo.tool.core.model.MergePlan
 import com.nexo.tool.core.model.VideoCompressPlan
+import com.nexo.tool.core.model.VideoCoverEmbedMode
 import com.nexo.tool.core.model.VideoSegment
 import com.nexo.tool.core.nativeengine.ReferenceCoreEngine
 import com.nexo.tool.feature.videosplitter.api.VideoSplitterUiEvent
@@ -226,6 +228,50 @@ class EpisodeBadgeTest {
         val rPlain = restored.first { it.id == "b2" }
         assertNull(rPlain.episodeBadge)
         assertFalse(rPlain.pairedCoverName != null)
+    }
+
+    @Test
+    fun `shouldBurnIntroFrame defaults true when badge enabled even under metadata embed mode`() {
+        val defaultBadge = EpisodeBadgeJobSpec(
+            config = EpisodeBadgeConfig(enabled = true),
+            segmentIndex = 1,
+            totalSegments = 3
+        )
+        assertTrue(defaultBadge.config.burnIntoIntroFrame)
+        assertTrue(RealMediaExporter.shouldBurnIntroFrame(VideoCoverEmbedMode.MP4_METADATA_ATOM, hasCustomCover = false, badgeSpec = defaultBadge))
+        assertTrue(RealMediaExporter.shouldBurnIntroFrame(VideoCoverEmbedMode.MP4_METADATA_ATOM, hasCustomCover = true, badgeSpec = defaultBadge))
+
+        val metadataOnlyBadge = defaultBadge.copy(config = defaultBadge.config.copy(burnIntoIntroFrame = false))
+        assertFalse(RealMediaExporter.shouldBurnIntroFrame(VideoCoverEmbedMode.MP4_METADATA_ATOM, hasCustomCover = false, badgeSpec = metadataOnlyBadge))
+        assertTrue(RealMediaExporter.shouldBurnIntroFrame(VideoCoverEmbedMode.VIDEO_INTRO_FRAME, hasCustomCover = false, badgeSpec = metadataOnlyBadge))
+
+        val disabledBadge = defaultBadge.copy(config = defaultBadge.config.copy(enabled = false))
+        assertFalse(RealMediaExporter.shouldBurnIntroFrame(VideoCoverEmbedMode.MP4_METADATA_ATOM, hasCustomCover = true, badgeSpec = disabledBadge))
+        assertTrue(RealMediaExporter.shouldBurnIntroFrame(VideoCoverEmbedMode.VIDEO_INTRO_FRAME, hasCustomCover = true, badgeSpec = null))
+    }
+
+    @Test
+    fun `export queue store persists burnIntoIntroFrame false accurately`() {
+        val store = ExportQueueStore(context)
+        val spec = EpisodeBadgeJobSpec(
+            config = EpisodeBadgeConfig(enabled = true, burnIntoIntroFrame = false),
+            segmentIndex = 1,
+            totalSegments = 2
+        )
+        store.save(
+            listOf(
+                ExportJob(
+                    id = "meta_only",
+                    fileName = "meta_only.mp4",
+                    mediaType = ExportMediaType.VIDEO_PART,
+                    status = ExportJobStatus.QUEUED,
+                    progressPercent = 0,
+                    episodeBadge = spec
+                )
+            )
+        )
+        val restored = store.restore().single()
+        assertFalse(restored.episodeBadge!!.config.burnIntoIntroFrame)
     }
 
     private class FakeBadgeRepo : MediaPipelineRepository {

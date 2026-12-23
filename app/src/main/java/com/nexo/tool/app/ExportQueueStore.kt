@@ -58,6 +58,7 @@ internal class ExportQueueStore(context: Context) {
                             badge.config.bgColorArgb?.let { put("bgColor", it) }
                             badge.config.textColorArgb?.let { put("textColor", it) }
                             put("saveJpg", badge.config.saveSeparateJpg)
+                            put("burnIntro", badge.config.burnIntoIntroFrame)
                             put("segIndex", badge.segmentIndex)
                             put("totalSegs", badge.totalSegments)
                         })
@@ -121,7 +122,8 @@ internal class ExportQueueStore(context: Context) {
                                         startNumber = b.optInt("startNumber", 1).coerceAtLeast(0),
                                         bgColorArgb = if (b.has("bgColor")) b.optInt("bgColor") else null,
                                         textColorArgb = if (b.has("textColor")) b.optInt("textColor") else null,
-                                        saveSeparateJpg = b.optBoolean("saveJpg", false)
+                                        saveSeparateJpg = b.optBoolean("saveJpg", false),
+                                        burnIntoIntroFrame = b.optBoolean("burnIntro", true)
                                     ),
                                     segmentIndex = b.optInt("segIndex", 1).coerceAtLeast(1),
                                     totalSegments = b.optInt("totalSegs", 1).coerceAtLeast(1)

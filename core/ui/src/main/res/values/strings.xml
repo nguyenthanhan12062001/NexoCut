@@ -304,6 +304,8 @@
     <string name="badge_section_bg_color">Màu nền</string>
     <string name="badge_section_text_color">Màu chữ</string>
     <string name="badge_color_auto">Mặc định</string>
+    <string name="badge_burn_intro_title">Gắn trực tiếp vào khung hình đầu (0.5s)</string>
+    <string name="badge_burn_intro_subtitle">Bắt buộc để Thư viện Android, trình phát &amp; TikTok hiện số tập trên video</string>
     <string name="badge_save_jpg_title">Lưu kèm ảnh bìa JPG rời</string>
     <string name="badge_save_jpg_subtitle">Xuất thêm file JPG vào Pictures/NexoCut để chọn thẳng khi đăng TikTok</string>
     <string name="badge_pos_tl">Trên trái</string>

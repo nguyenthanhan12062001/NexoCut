@@ -52,12 +52,11 @@ object RealMediaExporter {
         val endUs = job.exportEndMs.coerceAtLeast(job.exportStartMs + 500L) * 1_000L
         val spanUs = (endUs - startUs).coerceAtLeast(1_000L)
         val customCoverUri = job.cover.uriString?.takeIf { job.cover.isCustomCover && job.cover.hasImage }
+        val fallbackThumbUri = job.cover.uriString?.takeIf { job.cover.hasImage }
         val badgeSpec = job.episodeBadge?.takeIf { it.config.enabled }
-        val badgeEnabled = badgeSpec != null
-        val useIntroFrame = job.videoCoverEmbedMode == VideoCoverEmbedMode.VIDEO_INTRO_FRAME &&
-            (customCoverUri != null || badgeEnabled)
-        val preparedCoverBitmap = if (badgeEnabled || useIntroFrame) {
-            EpisodeBadgeRenderer.resolveCoverBitmap(context, sourceUri, startUs, customCoverUri, badgeSpec)
+        val useIntroFrame = shouldBurnIntroFrame(job.videoCoverEmbedMode, customCoverUri != null, badgeSpec)
+        val preparedCoverBitmap = if (badgeSpec != null || useIntroFrame) {
+            EpisodeBadgeRenderer.resolveCoverBitmap(context, sourceUri, startUs, customCoverUri, badgeSpec, fallbackThumbUri)
         } else null
         val introBitmap = if (useIntroFrame) preparedCoverBitmap else null
 
@@ -366,6 +365,16 @@ object RealMediaExporter {
             val len = context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
             if (len > 0L) (len / 4L).coerceAtLeast(1_048_576L) else 0L
         }.getOrDefault(0L)
+    }
+
+    fun shouldBurnIntroFrame(
+        embedMode: VideoCoverEmbedMode,
+        hasCustomCover: Boolean,
+        badgeSpec: com.nexo.tool.core.model.EpisodeBadgeJobSpec?
+    ): Boolean {
+        val activeBadge = badgeSpec?.takeIf { it.config.enabled }
+        return (activeBadge?.config?.burnIntoIntroFrame == true) ||
+            (embedMode == VideoCoverEmbedMode.VIDEO_INTRO_FRAME && (hasCustomCover || activeBadge != null))
     }
 
     internal fun findId3v2EndOffset(bytes: ByteArray): Int =

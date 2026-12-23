@@ -86,7 +86,7 @@ ctest --test-dir build-cpp --output-on-failure
 
 ## Versioning & CI/CD Workflows
 
-Release metadata is centrally managed in `version.json` (currently **`1.10.0`** / `versionCode = 17`) and enforced via `scripts/versioning/` and `.github/workflows/`:
+Release metadata is centrally managed in `version.json` (currently **`1.10.1`** / `versionCode = 19`) and enforced via `scripts/versioning/` and `.github/workflows/`:
 - **`ci.yml`** — Validates `version.json` & workflow DAGs, executes JVM/Robolectric tests, and builds/runs C++17 `nexotool_core_test` via CTest.
 - **`release-beta.yml` / `release-stable.yml`** — Automated artifact builds, changelog generation (`docs/releases/`), and tagged releases.
 

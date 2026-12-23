@@ -218,7 +218,7 @@ internal object FrameAccurateVideoTrimmer {
                     for (i in 0 until introFrameCount) {
                         checkCancelled()
                         firstFrameWritten = true
-                        blitter.drawBitmapFrame(orientedCover, i.toLong() * frameStepUs)
+                        blitter.drawBitmapFrame(orientedCover, i.toLong() * frameStepUs, uploadTexture = i == 0)
                         drainEncoder(endOfStream = false)
                     }
                 } finally {

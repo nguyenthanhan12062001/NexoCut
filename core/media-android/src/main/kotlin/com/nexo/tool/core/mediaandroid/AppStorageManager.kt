@@ -97,13 +97,15 @@ object AppStorageManager {
     ): Uri? {
         val directCustomDir = MediaIoHelpers.resolveDirectDirectoryFromTreeUri(customOutputTreeUri)
         if (directCustomDir != null) {
-            val dest = MediaIoHelpers.resolveUniqueOutputFile(directCustomDir, displayName)
-            sourceFile.copyTo(dest, overwrite = true)
-            MediaIoHelpers.scanExportedMediaFile(context, dest, "image/jpeg")
-            return Uri.fromFile(dest)
+            runCatching {
+                val dest = MediaIoHelpers.resolveUniqueOutputFile(directCustomDir, displayName)
+                sourceFile.copyTo(dest, overwrite = true)
+                MediaIoHelpers.scanExportedMediaFile(context, dest, "image/jpeg")
+                return Uri.fromFile(dest)
+            }
         }
         if (!customOutputTreeUri.isNullOrBlank()) {
-            return runCatching {
+            val safUri = runCatching {
                 RealMediaExporter.copyFileToSafTree(
                     context = context,
                     sourceFile = sourceFile,
@@ -113,15 +115,18 @@ object AppStorageManager {
                     checkCancelled = checkCancelled
                 )
             }.getOrNull()
+            if (safUri != null) return safUri
         }
         if (MediaIoHelpers.hasAllFilesAccess()) {
-            val picsDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "NexoCut")
-                .apply { mkdirs() }
-            if (picsDir.isDirectory && picsDir.canWrite()) {
-                val dest = MediaIoHelpers.resolveUniqueOutputFile(picsDir, displayName)
-                sourceFile.copyTo(dest, overwrite = true)
-                MediaIoHelpers.scanExportedMediaFile(context, dest, "image/jpeg")
-                return Uri.fromFile(dest)
+            runCatching {
+                val picsDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "NexoCut")
+                    .apply { mkdirs() }
+                if (picsDir.isDirectory && picsDir.canWrite()) {
+                    val dest = MediaIoHelpers.resolveUniqueOutputFile(picsDir, displayName)
+                    sourceFile.copyTo(dest, overwrite = true)
+                    MediaIoHelpers.scanExportedMediaFile(context, dest, "image/jpeg")
+                    return Uri.fromFile(dest)
+                }
             }
         }
         val resolver = context.contentResolver
